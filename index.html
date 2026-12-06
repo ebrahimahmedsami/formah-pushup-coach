@@ -113,6 +113,7 @@ body.cam #camHint:not(:empty){display:block}
 .mic svg{width:22px;height:22px}
 body.speaking .mic,body.thinking .mic{border-color:var(--gold);color:var(--gold-hi)}
 body.listening .mic{background:var(--good);border-color:var(--good);color:#04130b}
+body.hearing .mic{background:#7be3a9;border-color:#7be3a9}
 @media (prefers-reduced-motion:no-preference){body.listening .mic{animation:micpulse 1.6s ease-in-out infinite}}
 @keyframes micpulse{50%{box-shadow:0 0 0 10px rgba(61,187,125,.18)}}
 #heard{font-size:13px;color:var(--text);background:rgba(61,187,125,.22);border-radius:999px;padding:3px 12px;max-width:94%}
@@ -380,7 +381,7 @@ if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged 
 const KEY = (() => {
   try {
     const m = location.hash.match(/k=([\w-]+)/);
-    if (m) { localStorage.setItem('formah_k', m[1]); history.replaceState(null, '', location.pathname + location.search); return m[1]; }
+    if (m) { localStorage.setItem('formah_k', m[1]); return m[1]; }   // left in the link: "open in Safari" from an in-app browser copies it along
     return localStorage.getItem('formah_k');
   } catch (e) { return null; }
 })();
@@ -519,7 +520,9 @@ function unlockAudio() {   // iOS lets a page talk only after a tap: make one si
    The browser's speech recognition, in Gulf Arabic. It listens all session; what it hears either answers
    the coach's question (hear()) or interrupts the exercise ("استنى", "خلصت", "وقف"). */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null, earsOn = false, micDenied = !SR, waiting = null;
+let rec = null, earsOn = false, waiting = null, earsMode = null;
+const CAN_RECORD = () => !!(KEY && navigator.mediaDevices?.getUserMedia);
+let micDenied = !SR && !CAN_RECORD();
 const norm = s => ' ' + s.toLowerCase().replace(/[ً-ْـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي')
   .replace(/[^؀-ۿa-z0-9 ]/g, ' ').replace(/\s+/g, ' ') + ' ';
 // '=x' is a whole word, anything else a phrase anywhere in what was said
@@ -556,9 +559,93 @@ function waitSecs(text) {
    In a conversation the mic is off while the coach talks, so it never hears the coach; a tap on the mic
    button cuts the coach off and listens at once. During an exercise it stays on, for "استنى" and "خلصت". */
 let earsPaused = false, utter = {finals:'', interim:'', timer:null};
-function startEars() {
+/* Two ways to hear. The default, whenever there is a key: the page records the mic itself, finds where a
+   sentence starts and ends from its loudness, and sends that sentence to OpenRouter to be written down. It works
+   on iPhone (Safari and in-app browsers such as WhatsApp, where the browser's own recognition is missing or stops
+   after every sentence), it never beeps, and it understands Gulf Arabic well. Without a key: the browser's own. */
+async function startEars() {
+  if (earsOn) return;
+  if (CAN_RECORD() && !Q.has('sr')) {
+    try { await startRecorder(); return; }
+    catch (e) { console.warn('recorder failed', e); log('mic', 'recorder: ' + (e.name || e.message)); if (e.name === 'NotAllowedError') { micDenied = true; showEar(); return; } }
+  }
+  startSR();
+}
+let micStream = null, micProc = null, vad = null, sttBusy = 0;
+async function startRecorder() {
+  micStream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true, autoGainControl:true}});
+  actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+  if (actx.state !== 'running') await actx.resume().catch(() => {});
+  const src = actx.createMediaStreamSource(micStream);
+  micProc = actx.createScriptProcessor(4096, 1, 1);
+  const mute = actx.createGain(); mute.gain.value = 0;          // the processor only runs when connected to the output
+  src.connect(micProc); micProc.connect(mute); mute.connect(actx.destination);
+  vad = {floor:.006, on:false, voiced:0, silent:0, total:0, buf:[], pre:[]};
+  micProc.onaudioprocess = e => micFrame(e.inputBuffer.getChannelData(0), actx.sampleRate);
+  earsOn = true; earsMode = 'rec'; micDenied = false;
+  showEar();
+}
+function micFrame(f, rate) {
+  // 16 kHz is all speech needs: average the samples down
+  const step = rate / 16000, n = Math.floor(f.length / step), d = new Float32Array(n);
+  let sum = 0;
+  for (let i = 0; i < n; i++) { let a = 0; const s0 = Math.floor(i * step), s1 = Math.floor((i + 1) * step); for (let j = s0; j < s1; j++) a += f[j]; d[i] = a / (s1 - s0 || 1); sum += d[i] * d[i]; }
+  const rms = Math.sqrt(sum / (n || 1)), dur = n / 16000, v = vad;
+  if (earsPaused || !S.on) { v.on = false; v.voiced = 0; v.buf = []; v.pre = []; return; }
+  const loud = Math.max(.018, v.floor * 3.2), quiet = Math.max(.01, v.floor * 2);
+  if (!v.on) {
+    if (rms < loud) v.floor = v.floor * .96 + Math.min(rms, .05) * .04;   // follow the room's background noise
+    v.pre.push(d); if (v.pre.length > 4) v.pre.shift();                 // keep the start of the first word
+    if (rms > loud) { v.voiced += dur; if (v.voiced >= .12) { v.on = true; v.buf = [...v.pre]; v.total = 0; v.silent = 0; document.body.classList.add('hearing'); $('#heard').textContent = 'أسمعك…'; } }
+    else v.voiced = 0;
+    return;
+  }
+  v.buf.push(d); v.total += dur;
+  v.silent = rms < quiet ? v.silent + dur : 0;
+  const endAfter = S.phase === 'work' || S.phase === 'rest' ? .6 : .9;
+  if (v.silent >= endAfter || v.total > 14) {
+    v.on = false; v.voiced = 0; document.body.classList.remove('hearing');
+    const chunks = v.buf; v.buf = [];
+    if (v.total - v.silent < .3) { $('#heard').textContent = ''; return; }   // a knock or a breath, not a word
+    transcribe(chunks);
+  }
+}
+function wavB64(chunks) {
+  const len = chunks.reduce((t, c) => t + c.length, 0), buf = new ArrayBuffer(44 + len * 2), dv = new DataView(buf);
+  const w = (o, t) => { for (let i = 0; i < t.length; i++) dv.setUint8(o + i, t.charCodeAt(i)); };
+  w(0, 'RIFF'); dv.setUint32(4, 36 + len * 2, true); w(8, 'WAVEfmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+  dv.setUint32(24, 16000, true); dv.setUint32(28, 32000, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, 'data'); dv.setUint32(40, len * 2, true);
+  let o = 44; for (const c of chunks) for (let i = 0; i < c.length; i++, o += 2) dv.setInt16(o, Math.max(-1, Math.min(1, c[i] * 1.5)) * 32767, true);
+  const bytes = new Uint8Array(buf); let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+const STT_SYS = 'You transcribe speech. Output only the exact words spoken, in Arabic script as spoken (Gulf dialect allowed, English words as spoken). No translation, no comments, no quotes. If there is no clear speech, output nothing at all.';
+async function transcribe(chunks) {
+  sttBusy++; $('#heard').textContent = '…';
+  const data = wavB64(chunks);
+  let text = '';
+  for (const model of ['openai/gpt-audio-mini', 'google/gemini-3.5-flash-lite']) {
+    try {
+      const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 10000);
+      const r = await fetch(OR_URL, {method:'POST', signal:ctl.signal, headers:{Authorization:'Bearer ' + KEY, 'Content-Type':'application/json', 'X-Title':'Formah coach'},
+        body:JSON.stringify({model, max_tokens:200, temperature:0, messages:[{role:'system', content:STT_SYS},
+          {role:'user', content:[{type:'input_audio', input_audio:{data, format:'wav'}}, {type:'text', text:'اكتب الكلام المسموع حرفيًا.'}]}]})});
+      clearTimeout(to);
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error?.message || r.status);
+      text = (j.choices?.[0]?.message?.content || '').trim().replace(/^["«]|["»]$/g, '');
+      S.cost = (S.cost || 0) + (j.usage?.cost || 0);
+      break;
+    } catch (e) { console.warn('stt', model, e); log('error', 'stt ' + model + ': ' + e.message); }
+  }
+  sttBusy--;
+  if (text.replace(/[^\u0600-\u06FFa-zA-Z0-9]/g, '').length < 2) { if (!sttBusy) $('#heard').textContent = ''; return; }
+  onHeard(text, true);
+}
+function startSR() {
   if (!SR || micDenied || earsOn) return;
-  earsOn = true;
+  earsOn = true; earsMode = 'sr';
   rec = new SR();
   rec.lang = 'ar-SA'; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
   rec.onresult = e => {
@@ -594,16 +681,24 @@ function flushUtter() {
 function pauseEars() {
   if (earsPaused) return;
   earsPaused = true; clearTimeout(utter.timer); utter.finals = utter.interim = '';
-  try { rec?.abort(); } catch (e) {}
+  if (earsMode === 'sr') try { rec?.abort(); } catch (e) {}
+  document.body.classList.remove('hearing');
   showEar();
 }
 function resumeEars() {
   if (!earsPaused) return;
   earsPaused = false;
-  if (earsOn) try { rec.start(); } catch (e) {}
+  if (earsOn && earsMode === 'sr') try { rec.start(); } catch (e) {}
   showEar();
 }
-function stopEars() { earsOn = false; clearTimeout(utter.timer); try { rec?.abort(); } catch (e) {} showEar(); }
+function stopEars() {
+  earsOn = false; clearTimeout(utter.timer);
+  try { rec?.abort(); } catch (e) {}
+  if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+  if (micProc) { try { micProc.disconnect(); } catch (e) {} micProc.onaudioprocess = null; micProc = null; }
+  earsMode = null; document.body.classList.remove('hearing');
+  showEar();
+}
 function showEar() {
   const on = earsOn && !micDenied && !earsPaused;
   document.body.classList.toggle('listening', on);
@@ -1300,7 +1395,8 @@ $('#go').onclick = () => start();
 $('#mic').onclick = () => {
   if (!S.on) return;
   unlockAudio();
-  if (micDenied) { $('#heard').textContent = 'المايك مقفول: اسمح للمتصفح يستخدم المايك'; return; }
+  if (micDenied) { $('#heard').textContent = 'المايك مقفول: اسمح للمتصفح يستخدم المايك من الإعدادات'; return; }
+  if (!earsOn) startEars();
   S.bargedAt = nowMs();
   hush(); quietUntil = 0;
   if (S.phase === 'work') S.pending = {intent:'listen'};
@@ -1330,7 +1426,7 @@ $('#planList').innerHTML = PLAN.map(p => `<li>${p.name} <span>${amount(p)}</span
   const ua = navigator.userAgent, inApp = /FBAN|FBAV|Instagram|WhatsApp|Line\/|Snapchat|TikTok/i.test(ua);
   const msgs = [];
   if (inApp) msgs.push('افتح الرابط في Safari أو Chrome: داخل واتساب والتطبيقات ما يشتغل المايك والكاميرا زين.');
-  else if (!SR) msgs.push('المتصفح هذا ما يسمع الصوت، فالمدرّب بيكمل بالوقت بدون ما يسمعك. الأفضل Chrome على أندرويد، أو Safari على آيفون مع تفعيل الإملاء (Dictation).');
+  else if (!SR && !CAN_RECORD()) msgs.push('المتصفح هذا ما يسمع الصوت، فالمدرّب بيكمل بالوقت بدون ما يسمعك. الأفضل Chrome على أندرويد، أو Safari على آيفون مع تفعيل الإملاء (Dictation).');
   if (!('speechSynthesis' in window)) msgs.push('المتصفح هذا ما يقدر يتكلم، بتشوف كلام المدرّب مكتوب.');
   $('#compat').textContent = msgs.join(' ');
 }
