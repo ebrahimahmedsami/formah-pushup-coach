@@ -378,7 +378,7 @@ function analyze(lm, t) {
   const c = coach, m = ex.measure(lm);
   // A rep survives a short glitch (blur, a misplaced hip): only ~0.8s without a usable body ends it.
   if (m.err === 'noBody') {
-    c.lostSince ??= t;
+    c.lostSince ??= t; c.live = null;
     // before a rep, say at once what is missing; mid-rep, wait out a short glitch first
     if (c.state === 'wait' || t - c.lostSince > .8) {
       if (c.state !== 'wait') { c.sm = {}; c.win = {}; c.live = null; c.m = null; abort(); }
@@ -719,7 +719,7 @@ function stopMedia() {
   if (objUrl) { URL.revokeObjectURL(objUrl); objUrl = null; }
 }
 function setMode(m) {
-  mode = m; lastVT = -1;
+  mode = m; lastVT = -1; rot = 0; badSince = null; lastProbe = -9; placeVideo();
   stage.classList.toggle('avatar', m === 'avatar'); stage.classList.toggle('live', m !== 'avatar');
   video.classList.toggle('mirror', m === 'cam' && mirror);
   $('#btnFlip').disabled = m !== 'cam'; $('#btnStop').disabled = m === 'avatar'; $('#btnDemo').disabled = m !== 'avatar';
@@ -846,14 +846,57 @@ function fileDone() {
 }
 
 let triedCpu = false, cpuRebuild = null, makeCpu = null;
+/* A phone turned sideways with auto-rotate locked sends the camera picture sideways: the trainee lies
+   head-down across a portrait frame, and the model reads a sideways body badly. `rot` is the clockwise
+   turn that makes the picture upright; the model, the analysis and the overlay all work upright. */
+let rot = 0, badSince = null, lastProbe = -9, grav = null;
+addEventListener('devicemotion', e => { const g = e.accelerationIncludingGravity; if (g && g.x != null) grav = {x:g.x, y:g.y}; });
+const SNAP_MAX = 640;   // the model looks at 256 px anyway: a smaller snapshot is much faster on a phone
+const probe = document.createElement('canvas'), probeCtx = probe.getContext('2d', {willReadFrequently:true});
+function drawUpright(cvs, c2d, r) {   // the current frame, turned r degrees clockwise and scaled down
+  const w = video.videoWidth, h = video.videoHeight, s = Math.min(1, SNAP_MAX / Math.max(w, h));
+  const sw = Math.round(w * s), sh = Math.round(h * s), W = r % 180 ? sh : sw, H = r % 180 ? sw : sh;
+  if (cvs.width !== W || cvs.height !== H) { cvs.width = W; cvs.height = H; }
+  c2d.setTransform(1, 0, 0, 1, W / 2, H / 2); c2d.rotate(r * Math.PI / 180);
+  c2d.drawImage(video, -sw / 2, -sh / 2, sw, sh); c2d.setTransform(1, 0, 0, 1, 0, 0);
+}
+function rotationCandidates(fromFile) {
+  if (fromFile || !grav) return [0, 90, 270, 180];
+  // the phone is held one way and the screen shows the other: the picture is sideways
+  const phoneWide = Math.abs(grav.x) > Math.abs(grav.y) * 1.2;
+  const screenWide = ((screen.orientation?.angle ?? window.orientation ?? 0) % 180) !== 0;
+  return phoneWide !== screenWide ? [90, 270] : [0];
+}
+function findRotation(fromFile) {   // the first turn of this frame in which the model sees the exercise pose
+  const w = video.videoWidth, h = video.videoHeight;
+  for (const r of rotationCandidates(fromFile)) {
+    if (r === rot) continue;
+    drawUpright(probe, probeCtx, r);
+    const raw = landmarker.image.detect(probe).landmarks?.[0];
+    if (!raw) continue;
+    const UW = r % 180 ? h : w, UH = r % 180 ? w : h;
+    if (!ex.measure(raw.map(p => ({x:p.x * UW, y:p.y * UH, visibility:p.visibility}))).err) return r;
+  }
+  return null;
+}
+function placeVideo() {   // show the raw picture turned upright, filling the stage like the overlay does
+  const flip = mode === 'cam' && mirror ? 'scaleX(-1) ' : '';
+  if (!rot) { video.style.cssText = ''; return; }
+  const W = stage.clientWidth, H = stage.clientHeight;
+  video.style.cssText = rot % 180
+    ? `inset:auto;left:50%;top:50%;width:${H}px;height:${W}px;transform:translate(-50%,-50%) ${flip}rotate(${rot}deg)`
+    : `transform:${flip}rotate(180deg)`;
+}
+new ResizeObserver(placeVideo).observe(stage);
+
 function detectAndDraw(t, fromFile) {
   const w = video.videoWidth, h = video.videoHeight;
   if (!w || !h || cpuRebuild) return cpuRebuild ? 'retry' : null;
-  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  const UW = rot % 180 ? h : w, UH = rot % 180 ? w : h;   // the upright frame, full size
+  if (cv.width !== UW || cv.height !== UH) { cv.width = UW; cv.height = UH; }
   // hand the model a plain 2D snapshot: some phone GPUs cannot read a video texture directly
-  if (snap.width !== w || snap.height !== h) { snap.width = w; snap.height = h; }
-  snapCtx.drawImage(video, 0, 0, w, h);
-  const toLmk = res => { const raw = res.landmarks && res.landmarks[0]; return raw ? raw.map(p => ({x:p.x * w, y:p.y * h, visibility:p.visibility})) : null; };
+  drawUpright(snap, snapCtx, rot);
+  const toLmk = res => { const raw = res.landmarks && res.landmarks[0]; return raw ? raw.map(p => ({x:p.x * UW, y:p.y * UH, visibility:p.visibility})) : null; };
   let res, lmk;
   try {
     ts = Math.max(ts + 1, performance.now());
@@ -883,8 +926,16 @@ function detectAndDraw(t, fromFile) {
   }
   ctx.clearRect(0, 0, cv.width, cv.height);
   const raw = res.landmarks && res.landmarks[0];
-  const lm = raw ? raw.map(p => ({x:p.x * w, y:p.y * h, visibility:p.visibility})) : [];
+  const lm = raw ? raw.map(p => ({x:p.x * UW, y:p.y * UH, visibility:p.visibility})) : [];
   const m = analyze(lm, t);
+  // a body is there but no usable pose for a while: check, about once a second, whether the picture is just
+  // turned (no body at all is not checked: the detector finds a person at any angle, so turning will not help)
+  if (m && !m.err) badSince = null;
+  else if (raw && t - (badSince ??= t) > (fromFile ? .15 : .7) && t - lastProbe > (fromFile ? .25 : 1)) {
+    lastProbe = t;
+    let r = null; try { r = findRotation(fromFile); } catch (e) { console.warn(e); }
+    if (r != null) { rot = r; badSince = null; coach.sm = {}; coach.win = {}; placeVideo(); }
+  }
   if (fromFile && fileStats) { fileStats.frames++; if (m) fileStats.body++; if (m && !m.err) fileStats.pose++; }
   if (raw) drawBones(lm);   // whatever the model sees, even a half body: the screen never looks dead
   if (raw && m) drawOverlay(m);
