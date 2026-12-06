@@ -429,6 +429,15 @@ function getPcm(text, onChunk) {   // one fetch per line, shared by a prefetch a
   pcmPending.set(text, p);
   return p;
 }
+let voiceBus = null;
+function voiceOut(ac) {
+  if (voiceBus?.context === ac) return voiceBus;
+  const g = ac.createGain(), c = ac.createDynamicsCompressor();
+  g.gain.value = 1.8;
+  c.threshold.value = -14; c.knee.value = 6; c.ratio.value = 8; c.attack.value = .003; c.release.value = .15;
+  g.connect(c); c.connect(ac.destination);
+  return voiceBus = g;
+}
 async function ttsSay(text, gen) {
   const ac = actx; if (!ac || !KEY) throw new Error('no voice');
   if (ac.state !== 'running') ac.resume().catch(() => {});
@@ -437,7 +446,7 @@ async function ttsSay(text, gen) {
     if (gen !== playGen) return;
     const f = new Float32Array(i16.length); for (let i = 0; i < f.length; i++) f[i] = i16[i] / 32768;
     const b = ac.createBuffer(1, f.length, 24000); b.copyToChannel(f, 0);
-    const src = ac.createBufferSource(); src.buffer = b; src.connect(ac.destination);
+    const src = ac.createBufferSource(); src.buffer = b; src.connect(voiceOut(ac));
     next = Math.max(next, ac.currentTime + .04); src.start(next); next += b.duration; started = true;
     playing.push(src); src.onended = () => { playing = playing.filter(x => x !== src); };
   };
@@ -522,6 +531,8 @@ function unlockAudio() {   // iOS lets a page talk only after a tap: make one si
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let rec = null, earsOn = false, waiting = null, earsMode = null;
 const CAN_RECORD = () => !!(KEY && navigator.mediaDevices?.getUserMedia);
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const USE_REC = () => CAN_RECORD() && !Q.has('sr') && (Q.has('rec') || IOS || !SR);
 let micDenied = !SR && !CAN_RECORD();
 const norm = s => ' ' + s.toLowerCase().replace(/[ً-ْـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي')
   .replace(/[^؀-ۿa-z0-9 ]/g, ' ').replace(/\s+/g, ' ') + ' ';
@@ -565,7 +576,7 @@ let earsPaused = false, utter = {finals:'', interim:'', timer:null};
    after every sentence), it never beeps, and it understands Gulf Arabic well. Without a key: the browser's own. */
 async function startEars() {
   if (earsOn) return;
-  if (CAN_RECORD() && !Q.has('sr')) {
+  if (USE_REC()) {
     try { await startRecorder(); return; }
     catch (e) { console.warn('recorder failed', e); log('mic', 'recorder: ' + (e.name || e.message)); if (e.name === 'NotAllowedError') { micDenied = true; showEar(); return; } }
   }
@@ -573,17 +584,48 @@ async function startEars() {
 }
 let micStream = null, micProc = null, vad = null, sttBusy = 0;
 async function startRecorder() {
-  micStream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true, autoGainControl:true}});
-  actx = actx || new (window.AudioContext || window.webkitAudioContext)();
-  if (actx.state !== 'running') await actx.resume().catch(() => {});
-  const src = actx.createMediaStreamSource(micStream);
-  micProc = actx.createScriptProcessor(4096, 1, 1);
-  const mute = actx.createGain(); mute.gain.value = 0;          // the processor only runs when connected to the output
-  src.connect(micProc); micProc.connect(mute); mute.connect(actx.destination);
-  vad = {floor:.006, on:false, voiced:0, silent:0, total:0, buf:[], pre:[]};
-  micProc.onaudioprocess = e => micFrame(e.inputBuffer.getChannelData(0), actx.sampleRate);
+  await openMic();          // the first time is inside the tap, so the permission question is asked now
   earsOn = true; earsMode = 'rec'; micDenied = false;
+  syncMic();
   showEar();
+}
+let micOpening = null;
+function setAudioSession(t) { try { if (navigator.audioSession) navigator.audioSession.type = t; } catch (e) {} }
+function openMic() {
+  if (micStream) return Promise.resolve();
+  if (micOpening) return micOpening;
+  setAudioSession('play-and-record');
+  micOpening = (async () => {
+    const st = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true, autoGainControl:true}});
+    micStream = st;
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state !== 'running') await actx.resume().catch(() => {});
+    const src = actx.createMediaStreamSource(micStream);
+    micProc = actx.createScriptProcessor(4096, 1, 1);
+    const mute = actx.createGain(); mute.gain.value = 0;          // the processor only runs when connected to the output
+    src.connect(micProc); micProc.connect(mute); mute.connect(actx.destination);
+    vad = {floor:vad?.floor ?? .006, on:false, voiced:0, silent:0, total:0, buf:[], pre:[]};
+    micProc.onaudioprocess = e => micFrame(e.inputBuffer.getChannelData(0), actx.sampleRate);
+    showEar();
+  })().finally(() => { micOpening = null; });
+  return micOpening;
+}
+function closeMic(force) {
+  if (vad?.on && !force) return;      // they are in the middle of a sentence: let it finish, micFrame closes it after
+  if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+  if (micProc) { try { micProc.disconnect(); } catch (e) {} micProc.onaudioprocess = null; micProc = null; }
+  if (vad) vad.on = false;
+  setAudioSession('playback');
+  document.body.classList.remove('hearing');
+  showEar();
+}
+// the recorder's mic follows the conversation: open while an answer is awaited (or after a tap), closed otherwise
+function micWanted() { return earsOn && earsMode === 'rec' && S.on && !earsPaused && (!!waiting || !!S.bargedAt); }
+function syncMic() {
+  if (earsMode !== 'rec' || !earsOn) return;
+  if (micWanted()) openMic().then(() => { if (!micWanted()) closeMic(); })
+    .catch(e => { log('mic', 'open: ' + (e.name || e.message)); if (e.name === 'NotAllowedError') { micDenied = true; showEar(); } });
+  else if (micStream && !micOpening) closeMic();
 }
 function micFrame(f, rate) {
   // 16 kHz is all speech needs: average the samples down
@@ -606,8 +648,9 @@ function micFrame(f, rate) {
   if (v.silent >= endAfter || v.total > 14) {
     v.on = false; v.voiced = 0; document.body.classList.remove('hearing');
     const chunks = v.buf; v.buf = [];
-    if (v.total - v.silent < .3) { $('#heard').textContent = ''; return; }   // a knock or a breath, not a word
+    if (v.total - v.silent < .3) { $('#heard').textContent = ''; setTimeout(syncMic, 0); return; }   // a knock or a breath, not a word
     transcribe(chunks);
+    setTimeout(syncMic, 0);
   }
 }
 function wavB64(chunks) {
@@ -625,7 +668,7 @@ async function transcribe(chunks) {
   sttBusy++; $('#heard').textContent = '…';
   const data = wavB64(chunks);
   let text = '';
-  for (const model of ['openai/gpt-audio-mini', 'google/gemini-3.5-flash-lite']) {
+  for (const model of ['google/gemini-3.5-flash-lite', 'openai/gpt-audio-mini']) {
     try {
       const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 10000);
       const r = await fetch(OR_URL, {method:'POST', signal:ctl.signal, headers:{Authorization:'Bearer ' + KEY, 'Content-Type':'application/json', 'X-Title':'Formah coach'},
@@ -682,6 +725,7 @@ function pauseEars() {
   if (earsPaused) return;
   earsPaused = true; clearTimeout(utter.timer); utter.finals = utter.interim = '';
   if (earsMode === 'sr') try { rec?.abort(); } catch (e) {}
+  if (earsMode === 'rec') closeMic(true);
   document.body.classList.remove('hearing');
   showEar();
 }
@@ -689,18 +733,18 @@ function resumeEars() {
   if (!earsPaused) return;
   earsPaused = false;
   if (earsOn && earsMode === 'sr') try { rec.start(); } catch (e) {}
+  syncMic();
   showEar();
 }
 function stopEars() {
   earsOn = false; clearTimeout(utter.timer);
   try { rec?.abort(); } catch (e) {}
-  if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
-  if (micProc) { try { micProc.disconnect(); } catch (e) {} micProc.onaudioprocess = null; micProc = null; }
+  closeMic(true);
   earsMode = null; document.body.classList.remove('hearing');
   showEar();
 }
 function showEar() {
-  const on = earsOn && !micDenied && !earsPaused;
+  const on = earsOn && !micDenied && !earsPaused && (earsMode !== 'rec' || !!micStream);
   document.body.classList.toggle('listening', on);
   $('#earTxt').textContent = micDenied ? 'بدون مايك' : on ? 'أسمعك' : 'المايك مقفول';
 }
@@ -740,9 +784,10 @@ async function hear(allowed, ms) {
 function hearRaw(allowed, ms) {
   if (micDenied) return sleep(TEST ? 20 : 900).then(() => ({intent:'timeout'}));
   return new Promise(resolve => {
-    const t = setTimeout(() => { if (waiting === got) { waiting = null; resolve({intent:'timeout'}); } }, ms * SPEED);
-    const got = text => { clearTimeout(t); resolve({intent:matchIntent(text, allowed) || 'other', text}); };
+    const t = setTimeout(() => { if (waiting === got) { waiting = null; syncMic(); resolve({intent:'timeout'}); } }, ms * SPEED);
+    const got = text => { clearTimeout(t); setTimeout(syncMic, 0); resolve({intent:matchIntent(text, allowed) || 'other', text}); };
     waiting = got;
+    syncMic();
   });
 }
 
@@ -1400,7 +1445,7 @@ $('#mic').onclick = () => {
   S.bargedAt = nowMs();
   hush(); quietUntil = 0;
   if (S.phase === 'work') S.pending = {intent:'listen'};
-  resumeEars();
+  resumeEars(); syncMic();
   $('#heard').textContent = 'تكلم، أسمعك…';
 };
 // the button says what a tap does right now
@@ -1436,7 +1481,7 @@ window.coach = {
   S, LOG, EX, toLm, onFrame, useEx, matchIntent, waitSecs, start,
   hear(text) { onHeard(text, true); },
   showFig, setScreen,
-  get ears() { return {earsOn, earsPaused, micDenied, speakingText, waiting:!!waiting}; },
+  get mic() { return {use:USE_REC(), can:CAN_RECORD(), sr:!!SR, stream:micStream, vad, mode:earsMode, frame:f => micFrame = f, orig:micFrame}; }, get ears() { return {earsOn, earsPaused, micDenied, speakingText, waiting:!!waiting}; },
   async voiceTest(text) { unlockAudio(); const t = nowMs(); await ttsSay(text, playGen); return {ms:rnd(nowMs() - t), samples:pcmCache.get(text)?.length, ctx:actx?.state}; },
   get waiting() { return !!waiting; }
 };
