@@ -109,6 +109,12 @@ body.cam #camHint:not(:empty){display:block}
 #said{max-width:min(94%,620px);text-align:center;font-size:clamp(16px,4.2vw,20px);font-weight:500;color:var(--gold-hi);
   background:rgba(0,0,0,.62);border-radius:14px;padding:8px 16px}
 #said:empty,#heard:empty{display:none}
+.mic{display:flex;align-items:center;gap:8px;min-height:52px;padding:0 22px;margin-top:6px;border-radius:999px;border:1px solid var(--line);background:rgba(0,0,0,.6);color:var(--text);font-size:15px;font-weight:500}
+.mic svg{width:22px;height:22px}
+body.speaking .mic,body.thinking .mic{border-color:var(--gold);color:var(--gold-hi)}
+body.listening .mic{background:var(--good);border-color:var(--good);color:#04130b}
+@media (prefers-reduced-motion:no-preference){body.listening .mic{animation:micpulse 1.6s ease-in-out infinite}}
+@keyframes micpulse{50%{box-shadow:0 0 0 10px rgba(61,187,125,.18)}}
 #heard{font-size:13px;color:var(--text);background:rgba(61,187,125,.22);border-radius:999px;padding:3px 12px;max-width:94%}
 
 /* ---------- done ---------- */
@@ -154,6 +160,7 @@ body.cam #camHint:not(:empty){display:block}
     <div class="talk">
       <div id="said" aria-live="polite"></div>
       <div id="heard"></div>
+      <button id="mic" class="mic" aria-label="اتكلم"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span id="micTxt">اتكلم</span></button>
     </div>
   </div>
 </div>
@@ -461,6 +468,9 @@ let speakChain = Promise.resolve(), speakingText = '', speakGen = 0, quietUntil 
 function setSpeaking(text) {
   speakingText = text;
   document.body.classList.toggle('speaking', !!text);
+  const talkMode = S.brain && S.phase !== 'work' && S.phase !== 'rest';
+  if (text && talkMode) pauseEars();
+  else if (!text) setTimeout(() => { if (!speakingText) resumeEars(); }, 250);
   if (text) { $('#said').textContent = text; recentSaid.push({text, t:nowMs()}); if (recentSaid.length > 6) recentSaid.shift(); }
   else quietUntil = nowMs() + 900 * SPEED;   // the tail of our own voice must not be heard as the trainee
 }
@@ -541,32 +551,66 @@ function waitSecs(text) {
   if (n == null && /دقيقه|دقايق/.test(t)) n = 60;
   return Math.max(5, Math.min(60, n ?? 10));
 }
+/* What the trainee says is gathered into one sentence: the pieces the recognizer sends (it often splits a
+   sentence in two or three) are joined, and the sentence is taken only after a short silence.
+   In a conversation the mic is off while the coach talks, so it never hears the coach; a tap on the mic
+   button cuts the coach off and listens at once. During an exercise it stays on, for "استنى" and "خلصت". */
+let earsPaused = false, utter = {finals:'', interim:'', timer:null};
 function startEars() {
   if (!SR || micDenied || earsOn) return;
   earsOn = true;
   rec = new SR();
   rec.lang = 'ar-SA'; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
   rec.onresult = e => {
+    if (earsPaused) return;
+    let interim = '';
     for (let i = e.resultIndex; i < e.results.length; i++) {
-      const r = e.results[i], text = r[0].transcript.trim();
-      if (text) onHeard(text, r.isFinal);
+      const r = e.results[i], t = r[0].transcript.trim();
+      if (!t) continue;
+      if (r.isFinal) utter.finals += ' ' + t; else interim += ' ' + t;
     }
+    utter.interim = interim.trim();
+    const text = (utter.finals + ' ' + utter.interim).trim();
+    if (!text) return;
+    $('#heard').textContent = text;
+    clearTimeout(utter.timer);
+    utter.timer = setTimeout(flushUtter, (S.phase === 'work' || S.phase === 'rest' ? 700 : 1300) * SPEED);
   };
   rec.onerror = e => {
     if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { micDenied = true; earsOn = false; showEar(); log('mic', 'denied'); }
   };
   // continuous recognition still stops after a silence on phones: start it again while the session runs
-  rec.onend = () => { if (earsOn && S.on) setTimeout(() => { try { rec.start(); } catch (e) {} }, 250); };
+  rec.onend = () => { if (earsOn && !earsPaused && S.on) setTimeout(() => { if (earsOn && !earsPaused) try { rec.start(); } catch (e) {} }, 200); };
   try { rec.start(); } catch (e) { console.warn(e); }
   showEar();
 }
-function stopEars() { earsOn = false; try { rec?.abort(); } catch (e) {} showEar(); }
+function flushUtter() {
+  const text = (utter.finals + ' ' + utter.interim).trim();
+  utter.finals = ''; utter.interim = '';
+  if (!text) return;
+  try { rec.abort(); } catch (e) {}   // start clean: a half-finished piece must not come back as a new sentence
+  onHeard(text, true);
+}
+function pauseEars() {
+  if (earsPaused) return;
+  earsPaused = true; clearTimeout(utter.timer); utter.finals = utter.interim = '';
+  try { rec?.abort(); } catch (e) {}
+  showEar();
+}
+function resumeEars() {
+  if (!earsPaused) return;
+  earsPaused = false;
+  if (earsOn) try { rec.start(); } catch (e) {}
+  showEar();
+}
+function stopEars() { earsOn = false; clearTimeout(utter.timer); try { rec?.abort(); } catch (e) {} showEar(); }
 function showEar() {
-  document.body.classList.toggle('listening', earsOn && !micDenied);
-  $('#earTxt').textContent = micDenied ? 'بدون مايك' : 'أسمعك';
+  const on = earsOn && !micDenied && !earsPaused;
+  document.body.classList.toggle('listening', on);
+  $('#earTxt').textContent = micDenied ? 'بدون مايك' : on ? 'أسمعك' : 'المايك مقفول';
 }
 function onHeard(text, final) {
-  const speaking = !!speakingText || nowMs() < quietUntil;
+  const speaking = (!!speakingText || nowMs() < quietUntil) && !S.bargedAt;
   // while the coach talks, only a clear interruption counts, and never a word the coach itself is saying
   if (speaking) {
     const it = matchIntent(text, ['stop', 'wait']);
@@ -577,13 +621,15 @@ function onHeard(text, final) {
   if (isEcho(text)) { log('echo', text); $('#heard').textContent = ''; return; }
   $('#heard').textContent = 'سمعتك: ' + text;
   log('heard', text);
-  if (waiting) { const w = waiting; waiting = null; w(text); return; }
+  if (waiting) { const w = waiting; waiting = null; S.bargedAt = 0; w(text); return; }
   // nobody asked: an interruption during the workout
   if (!S.on) return;
   if (S.brain) {
-    if (S.phase === 'rest') { const it = matchIntent(text, ['yes', 'done', 'stop', 'skip']); S.pending = {intent:it ? 'endrest' : 'talk', text}; return; }
-    // a short command is handled at once; anything longer (a question, pain, a change of plan) goes to the coach
-    if (S.phase === 'work') { const long = text.trim().split(/\s+/).length > 4 || /يوجع|وجع|الم|دوخ|دايخ|اصاب/.test(norm(text)); S.pending = {intent:long ? 'talk' : matchIntent(text, ['stop', 'skip', 'wait', 'done']) || 'talk', text}; return; }
+    // during an exercise the mic also hears the coach counting: a short command is handled at once, anything
+    // longer (a question, pain, a change of plan) goes to the coach, and a stray word ("خمسة") is dropped
+    const long = text.trim().split(/\s+/).length > 4 || /يوجع|وجع|الم|دوخ|دايخ|اصاب/.test(norm(text));
+    if (S.phase === 'rest') { const it = matchIntent(text, ['yes', 'done', 'stop', 'skip']); if (it || long) S.pending = {intent:it ? 'endrest' : 'talk', text}; return; }
+    if (S.phase === 'work') { const it = matchIntent(text, ['stop', 'skip', 'wait', 'done']); if (it || long) S.pending = {intent:long ? 'talk' : it, text}; return; }
     S.heardEarly = text;   // said while the coach was thinking: it is the next thing the coach answers
     return;
   }
@@ -625,6 +671,12 @@ async function interrupt() {
   const p = S.pending; S.pending = null;
   if (S.brain) {
     if (p.intent === 'done') { S.saidDone = true; return; }
+    if (p.intent === 'listen') {   // the mic button mid-exercise: hold the exercise and hear what they want
+      const r = await hear(null, 10000);
+      S.bargedAt = 0;
+      if (r.intent === 'timeout') return;
+      p.intent = 'talk'; p.text = r.text;
+    }
     if (p.intent === 'wait') return rest(waitSecs(p.text), true);
     if (p.intent === 'stop' || p.intent === 'skip') { const e = new Error('stopex'); e.said = p.text; throw e; }
     if (p.intent === 'talk' || p.intent === 'endrest') {
@@ -896,9 +948,11 @@ async function brainSession() {
   let ev = 'حدث: بدأت الجلسة الحين. سلّم واسأله عن حاله.';
   for (;;) {
     const out = await think(ev);
+    if (S.bargedAt) { S.bargedAt = 0; ev = await listenTurn(); continue; }   // they tapped to talk while the coach was thinking
     if (out.show) showFig(out.show);
     if (out.say) await say(out.say);
     check();
+    if (S.bargedAt) { S.bargedAt = 0; ev = await listenTurn(); continue; }   // they cut the coach off: hear them first
     if (out.action === 'end') return;
     if (out.action === 'open_camera') { ev = await camEvent(); continue; }
     if (out.action === 'close_camera') { stopMedia(); ev = 'حدث: سكّرنا الكاميرا، نكمل بالصوت.'; continue; }
@@ -1216,7 +1270,7 @@ function goFull() {
 async function start() {
   // everything that needs the tap happens here, before the first await: sound, mic, full screen, screen awake
   unlockAudio(); goFull(); wake();
-  if (!TEST) startEars();
+  if (!TEST || Q.has('ears')) startEars();
   Object.assign(S, {on:true, pending:null, cam:false, camSees:false, said:{}, ex:null, phase:null, counted:null, heardEarly:null, brain:!!KEY && !Q.has('script')});
   document.body.dataset.view = 'session';
   history.pushState({v:'session'}, '');
@@ -1242,6 +1296,22 @@ function finishSession(showSum) {
   document.body.dataset.view = showSum || res.length ? 'done' : 'home';
 }
 $('#go').onclick = () => start();
+// tap the mic: the coach stops talking and listens now
+$('#mic').onclick = () => {
+  if (!S.on) return;
+  unlockAudio();
+  if (micDenied) { $('#heard').textContent = 'المايك مقفول: اسمح للمتصفح يستخدم المايك'; return; }
+  S.bargedAt = nowMs();
+  hush(); quietUntil = 0;
+  if (S.phase === 'work') S.pending = {intent:'listen'};
+  resumeEars();
+  $('#heard').textContent = 'تكلم، أسمعك…';
+};
+// the button says what a tap does right now
+setInterval(() => {
+  const t = document.body.classList;
+  $('#micTxt').textContent = t.contains('speaking') ? 'قاطعه واتكلم' : t.contains('thinking') ? 'يفكّر… دوس عشان تتكلم' : t.contains('listening') ? 'أسمعك، تكلم' : 'اتكلم';
+}, 200);
 $('#again').onclick = () => { document.body.dataset.view = 'home'; };
 function hush() { speakGen++; sayId++; setSpeaking(''); stopVoice(); }
 $('#btnEnd').onclick = () => { hush(); finishSession(true); };
@@ -1270,6 +1340,7 @@ window.coach = {
   S, LOG, EX, toLm, onFrame, useEx, matchIntent, waitSecs, start,
   hear(text) { onHeard(text, true); },
   showFig, setScreen,
+  get ears() { return {earsOn, earsPaused, micDenied, speakingText, waiting:!!waiting}; },
   async voiceTest(text) { unlockAudio(); const t = nowMs(); await ttsSay(text, playGen); return {ms:rnd(nowMs() - t), samples:pcmCache.get(text)?.length, ctx:actx?.state}; },
   get waiting() { return !!waiting; }
 };
