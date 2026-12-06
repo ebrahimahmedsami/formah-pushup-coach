@@ -627,50 +627,94 @@ async function startCam() {
     setStatus(e.name === 'NotAllowedError' ? 'محتاجين إذن الكاميرا. اسمح بيه من إعدادات المتصفح.' : 'الكاميرا ما اشتغلتش: ' + e.message, true);
   }
 }
-// A recorded video is stepped frame by frame (12 per second) instead of played,
-// so a slow phone sees every rep the same way a fast one does.
-let fileJob = 0;
+// A recorded video plays at half speed and every decoded frame is analysed (requestVideoFrameCallback).
+// Phones do not reliably decode a frame for a paused, seeked video, so playing it is the safe path;
+// seeking stays as the fallback for browsers without the callback.
+let fileJob = 0, fileStats = null;
+const snap = document.createElement('canvas'), snapCtx = snap.getContext('2d');
 async function startFile(file) {
   unlockAudio();
   if (!await modelOrSay()) return;
   try {
     stopMedia();
     objUrl = URL.createObjectURL(file);
-    video.src = objUrl; video.muted = true; mirror = false;
-    await new Promise((ok, bad) => { video.onloadeddata = ok; video.onerror = () => bad(new Error('صيغة الفيديو مش مدعومة')); });
+    video.preload = 'auto'; video.muted = true; video.playsInline = true; mirror = false;
+    video.src = objUrl;
+    await new Promise((ok, bad) => { video.onloadedmetadata = ok; video.onerror = () => bad(new Error('صيغة الفيديو مش مدعومة على المتصفح ده')); });
     setMode('file');
     analyzeFile();
   } catch (e) { console.error(e); setStatus('الفيديو ده ما اشتغلش: ' + e.message, true); }
 }
+function snapIsBlank() {   // a phone that never decoded the seeked frame hands back a black picture
+  const d = snapCtx.getImageData(0, 0, snap.width, snap.height).data;
+  let sum = 0, n = 0;
+  for (let i = 0; i < d.length; i += 4 * 997) { sum += d[i] + d[i + 1] + d[i + 2]; n++; }
+  return sum / (n * 3) < 4;
+}
 async function analyzeFile() {
-  const job = ++fileJob, step = 1 / 12, dur = video.duration;
+  const job = ++fileJob, dur = video.duration;
+  fileStats = {frames:0, body:0, pose:0, blank:0};
+  const progress = t => setStatus(`بنحلل الفيديو… ${rnd(Math.min(1, t / dur) * 100)}%`);
+  // 1) step through the video, 12 frames a second
   video.pause();
-  for (let t = 0; t < dur; t += step) {
+  let usePlay = false;
+  for (let t = 0; t < dur; t += 1 / 12) {
     if (job !== fileJob || mode !== 'file') return;
     video.currentTime = t;
     await new Promise(r => video.addEventListener('seeked', r, {once:true}));
-    if (job !== fileJob) return;
-    if (!detectAndDraw(t)) return;
-    setStatus(`بنحلل الفيديو… ${rnd(t / dur * 100)}%`);
+    if (job !== fileJob || detectAndDraw(t, true) === false) return;
+    if (fileStats.frames <= 6 && snapIsBlank()) fileStats.blank++;
+    if (fileStats.frames === 6 && fileStats.blank >= 5) { usePlay = true; break; }
+    progress(t);
   }
-  fileDone();
+  // 2) the seeked frames came back black: play it at half speed and read frames as they show
+  if (usePlay) {
+    resetCoach(); fileStats = {frames:0, body:0, pose:0, blank:0};
+    video.currentTime = 0; video.playbackRate = .5;
+    let last = -1;
+    const step = () => {
+      if (job !== fileJob || mode !== 'file' || video.ended) return;
+      if (video.currentTime !== last) { last = video.currentTime; if (detectAndDraw(last, true) === false) return; progress(last); }
+      setTimeout(step, 30);
+    };
+    try { await video.play(); } catch (e) { setStatus('المتصفح ما رضيش يشغّل الفيديو: ' + e.message, true); return; }
+    step();
+    await new Promise(r => video.addEventListener('ended', r, {once:true}));
+  }
+  if (job === fileJob && mode === 'file') fileDone();
 }
 function fileDone() {
   const n = coach.reps.length, avg = n ? rnd(coach.reps.reduce((t, r) => t + r.score, 0) / n) : 0;
-  setStatus(n ? `خلصنا: ${n} عدّة، متوسط أداءك ${avg}%.` : 'خلصنا، بس ما لقيناش عدّات. اتأكد إن الفيديو من الجنب، وإن كتفك وإيدك ووسطك باينين.');
+  const s = fileStats, pct = v => s.frames ? rnd(v / s.frames * 100) : 0;
+  let why = '';
+  if (!n) {
+    if (s.frames < 10) why = `المتصفح ما طلّعش غير ${s.frames} فريم من الفيديو. جرّب متصفح Chrome.`;
+    else if (pct(s.body) < 30) why = `الموديل لقى جسمك في ${pct(s.body)}٪ بس من الفريمات. محتاج نور أكتر، وكتفك وإيدك ووسطك يبانوا.`;
+    else if (pct(s.pose) < 30) why = `شافك في ${pct(s.body)}٪ من الفريمات، بس في وضع الضغط في ${pct(s.pose)}٪ بس. صوّر من الجنب والموبايل بالعرض.`;
+    else why = 'شافك في وضع الضغط، بس ما لقاش عدّة كاملة: انزل لحد ما كوعك يقفل تحت ١٢٠ درجة واطلع لفوق.';
+  }
+  setStatus(n ? `خلصنا: ${n} عدّة، متوسط أداءك ${avg}%. (${s.frames} فريم، جسمك باين في ${pct(s.body)}٪)` : `خلصنا، بس ما لقيناش عدّات. ${why}`);
   setMsg(n ? `متوسط أداءك ${avg}%` : 'ما لقيناش عدّات', n ? (avg >= 85 ? 'good' : 'bad') : '');
 }
 
-function detectAndDraw(t) {
-  if (cv.width !== video.videoWidth || cv.height !== video.videoHeight) { cv.width = video.videoWidth; cv.height = video.videoHeight; }
+function detectAndDraw(t, fromFile) {
+  const w = video.videoWidth, h = video.videoHeight;
+  if (!w || !h) return null;
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  let src = video;
+  if (fromFile) {   // hand the model a plain 2D snapshot: some phone GPUs cannot read a video texture directly
+    if (snap.width !== w || snap.height !== h) { snap.width = w; snap.height = h; }
+    snapCtx.drawImage(video, 0, 0, w, h); src = snap;
+  }
   ts = Math.max(ts + 1, performance.now());
   let res;
-  try { res = landmarker.detectForVideo(video, ts); }
+  try { res = landmarker.detectForVideo(src, ts); }
   catch (e) { console.error(e); setStatus('تتبع الجسم وقف على الجهاز ده: ' + e.message, true); video.pause(); return false; }
   ctx.clearRect(0, 0, cv.width, cv.height);
   const raw = res.landmarks && res.landmarks[0];
-  const lm = raw ? raw.map(p => ({x:p.x * cv.width, y:p.y * cv.height, visibility:p.visibility})) : [];
+  const lm = raw ? raw.map(p => ({x:p.x * w, y:p.y * h, visibility:p.visibility})) : [];
   const m = analyze(lm, t);
+  if (fromFile && fileStats) { fileStats.frames++; if (m) fileStats.body++; if (m && !m.err) fileStats.pose++; }
   if (raw && m) drawOverlay(m);
   $('#live').textContent = coach.live || '--';
   return true;
