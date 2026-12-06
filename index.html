@@ -137,7 +137,8 @@ details ul{padding-inline-start:18px;margin:8px 0 0}
 
 <script>
 {
-const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+// two CDNs for the same pinned package: a phone on a flaky or filtered network may fail one of them
+const VISION = ['https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14', 'https://unpkg.com/@mediapipe/tasks-vision@0.10.14'];
 const MODEL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task';
 const THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 
@@ -562,16 +563,22 @@ function ensureModel() {
   if (landmarker) return Promise.resolve(landmarker);
   if (loading) return loading;
   setStatus('بنحمّل موديل تتبع الجسم (حوالي ٩ ميجا، أول مرة بس)…');
-  loading = (async () => {
-    const {PoseLandmarker, FilesetResolver} = await import(CDN);
-    const fs = await FilesetResolver.forVisionTasks(CDN + '/wasm');
+  const fromCdn = async base => {
+    const {PoseLandmarker, FilesetResolver} = await import(base + '/vision_bundle.mjs');
+    const fs = await FilesetResolver.forVisionTasks(base + '/wasm');
     const make = delegate => PoseLandmarker.createFromOptions(fs, {
       baseOptions:{modelAssetPath:MODEL, delegate}, runningMode:'VIDEO', numPoses:1,
       minPoseDetectionConfidence:.5, minPosePresenceConfidence:.5, minTrackingConfidence:.5
     });
-    try { landmarker = await make('GPU'); } catch (e) { landmarker = await make('CPU'); }
-    setStatus('');
-    return landmarker;
+    try { return await make('GPU'); } catch (e) { console.warn('GPU delegate failed, using CPU', e); return make('CPU'); }
+  };
+  loading = (async () => {
+    let lastErr;
+    for (const base of [...VISION, VISION[0]]) {   // each CDN, then the first one once more
+      try { landmarker = await fromCdn(base); setStatus(''); return landmarker; }
+      catch (e) { lastErr = e; console.warn('pose model failed from', base, e); setStatus('بنحاول نحمّل الموديل من مصدر تاني…'); }
+    }
+    throw lastErr;
   })();
   loading.catch(e => { loading = null; setStatus('الموديل ما اتحمّلش. اتأكد من النت وجرّب تاني.', true); console.error(e); });
   return loading;
@@ -590,13 +597,17 @@ function setMode(m) {
   stopDemo(); resetCoach();
   if (m === 'avatar') setMsg(ex.msg.intro, '');
 }
+async function modelOrSay() {   // a model failure is not a camera failure: say which one it was
+  try { await ensureModel(); return true; }
+  catch (e) { setStatus('موديل تتبع الجسم ما اتحمّلش. اتأكد من النت، أو جرّب واي فاي تاني، ودوس تاني.', true); return false; }
+}
 async function wake() { try { await navigator.wakeLock?.request('screen'); } catch (e) {} }
 
 async function startCam() {
   unlockAudio();
   if (!navigator.mediaDevices?.getUserMedia) { setStatus('الكاميرا محتاجة الصفحة تتفتح من رابط https.', true); return; }
+  if (!await modelOrSay()) return;
   try {
-    await ensureModel();
     stopMedia();
     stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:facing, width:{ideal:1280}, height:{ideal:720}}, audio:false});
     video.srcObject = stream; await video.play();
@@ -609,8 +620,8 @@ async function startCam() {
 }
 async function startFile(file) {
   unlockAudio();
+  if (!await modelOrSay()) return;
   try {
-    await ensureModel();
     stopMedia();
     objUrl = URL.createObjectURL(file);
     video.src = objUrl; video.muted = true; mirror = false;
