@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>فورمة · مدرّب الضغط</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f3f4f6;--card:#fff;--ink:#15181d;--mute:#5d6470;--line:#e2e5ea;--acc:#ff5a1f;--good:#12a150;--warn:#d99a00;--bad:#e5383b;--stage:#101317}
+@media (prefers-color-scheme:dark){:root{--bg:#0d1014;--card:#171b21;--ink:#eef0f3;--mute:#9aa3ae;--line:#2a3038}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Alexandria,system-ui,sans-serif;overflow-x:clip}
+header{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;padding:16px max(4vw,16px) 12px;max-width:1320px;margin:0 auto}
+.logo{font-weight:800;font-size:28px;line-height:1}
+.logo b{color:var(--acc)}
+.tag{color:var(--mute);font-size:14px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;padding:0 max(4vw,16px) 40px;max-width:1320px;margin:0 auto}
+@media(max-width:920px){main{grid-template-columns:minmax(0,1fr)}}
+.stage{position:relative;background:var(--stage);border-radius:18px;overflow:hidden;aspect-ratio:16/9;color:#fff}
+.stage video,.stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.stage video.hide{visibility:hidden}
+.mirror{transform:scaleX(-1)}
+.hud{position:absolute;inset:0;pointer-events:none;padding:clamp(10px,2vw,20px);display:flex;flex-direction:column;justify-content:space-between}
+.row{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.big{background:rgba(0,0,0,.55);border-radius:14px;padding:8px 14px;text-align:center;backdrop-filter:blur(4px)}
+.big strong{display:block;font-size:clamp(30px,6vw,56px);line-height:1;font-weight:800;font-variant-numeric:tabular-nums}
+.big span{font-size:13px;opacity:.85}
+#live{font-size:13px;background:rgba(0,0,0,.45);border-radius:999px;padding:4px 12px;direction:ltr;white-space:nowrap}
+#cue{align-self:center;max-width:94%;text-align:center;font-weight:600;font-size:clamp(16px,2.6vw,24px);padding:10px 18px;border-radius:14px;background:rgba(0,0,0,.6);transition:background .2s}
+#cue[data-tone=good]{background:var(--good)}#cue[data-tone=bad]{background:var(--bad)}#cue[data-tone=acc]{background:var(--acc)}
+#mode{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:14px;opacity:0;pointer-events:none}
+#status{min-height:1.6em;color:var(--mute);font-size:14px;margin:8px 2px 0}
+#status.err{color:var(--bad)}
+#rotate{display:none;margin:8px 2px 0;font-size:14px;color:var(--warn)}
+@media (orientation:portrait) and (max-width:700px){#rotate.show{display:block}}
+aside{display:flex;flex-direction:column;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
+.card h2{font-size:16px;margin:0 0 12px;font-weight:600}
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+button,.filebtn{font:inherit;font-size:15px;min-height:46px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;padding:8px 10px;display:flex;align-items:center;justify-content:center;text-align:center}
+button:focus-visible,.filebtn:focus-within{outline:3px solid var(--acc);outline-offset:2px}
+button.main{grid-column:1/-1;background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:disabled{opacity:.5;cursor:default}
+.filebtn{grid-column:1/-1}
+.filebtn input{position:absolute;opacity:0;width:1px;height:1px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
+.score{display:flex;align-items:baseline;gap:10px;margin-bottom:10px}
+.score strong{font-size:48px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+.score span{color:var(--mute);font-size:14px}
+.bar{margin:8px 0}
+.bar div{display:flex;justify-content:space-between;font-size:14px}
+.bar i{display:block;height:8px;border-radius:99px;background:var(--line);overflow:hidden;margin-top:4px}
+.bar i b{display:block;height:100%;width:0;border-radius:99px;background:var(--good);transition:width .4s}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.chip{font-size:13px;padding:3px 10px;border-radius:99px;color:#fff;font-variant-numeric:tabular-nums}
+.empty{color:var(--mute);font-size:14px}
+details{font-size:14px;color:var(--mute)}
+details summary{cursor:pointer;color:var(--ink);font-weight:600;min-height:32px}
+details ul{padding-inline-start:18px;margin:8px 0 0}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">فور<b>مة</b></div>
+  <div class="tag">مدرّب الضغط: الكاميرا بتشوف حركتك وتصححها وتديك نسبة. نموذج تجريبي.</div>
+</header>
+<main>
+  <section>
+    <div class="stage" id="stage">
+      <video id="vid" class="hide" playsinline muted></video>
+      <canvas id="cv" width="1280" height="720"></canvas>
+      <div class="hud">
+        <div class="row">
+          <div class="big"><strong id="reps">0</strong><span>عدّة</span></div>
+          <div id="live">--</div>
+          <div class="big"><strong id="last">--</strong><span>آخر عدّة</span></div>
+        </div>
+        <div id="cue">الأفاتار بيوريك الحركة الصح</div>
+      </div>
+    </div>
+    <p id="status" role="status"></p>
+    <p id="rotate">لف الموبايل بالعرض عشان جسمك كله يبان وإنت نايم في وضع الضغط.</p>
+  </section>
+
+  <aside>
+    <div class="card">
+      <h2>ابدأ</h2>
+      <div class="btns">
+        <button class="main" id="btnCam">افتح الكاميرا وابدأ</button>
+        <label class="filebtn">صوّر أو ارفع فيديو
+          <input type="file" id="file" accept="video/*">
+        </label>
+        <button id="btnFlip" disabled>قلب الكاميرا</button>
+        <button id="btnVoice" aria-pressed="true">الصوت شغّال</button>
+        <button id="btnAv">الأفاتار</button>
+        <button id="btnReset">صفّر العدّاد</button>
+      </div>
+      <div class="seg" id="avSeg">
+        <button id="avGood" aria-pressed="true">حركة صح</button>
+        <button id="avBad" aria-pressed="false">حركة فيها أخطاء</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>نتيجتك</h2>
+      <div class="score"><strong id="avg">--</strong><span id="avgNote">لسه ما فيش عدّات</span></div>
+      <div id="bars"></div>
+      <div class="chips" id="chips"></div>
+    </div>
+
+    <div class="card">
+      <details open>
+        <summary>حط الموبايل إزاي</summary>
+        <ul>
+          <li>على الأرض، من <b>جنبك</b>، على بعد مترين تقريبًا.</li>
+          <li>الموبايل بالعرض، وجسمك كله من راسك لرجلك جوه الكادر.</li>
+          <li>نور كويس، ويفضل ما يكونش في شباك وراك.</li>
+        </ul>
+      </details>
+      <details>
+        <summary>النسبة بتتحسب إزاي</summary>
+        <ul>
+          <li>استقامة الجسم (كتف، وسط، كاحل): ٣٥٪</li>
+          <li>العمق، الكوع يوصل ٩٠ درجة: ٣٥٪</li>
+          <li>فرد الدراع للآخر فوق: ١٥٪</li>
+          <li>الإيقاع، العدّة ما تقلش عن ثانية: ١٥٪</li>
+          <li>لو الكوع ما نزلش تحت ١٢٠ درجة العدّة ما بتتحسبش.</li>
+        </ul>
+      </details>
+    </div>
+  </aside>
+</main>
+
+<script>
+{
+const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+const MODEL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task';
+
+const $ = s => document.querySelector(s);
+const video = $('#vid'), cv = $('#cv'), ctx = cv.getContext('2d');
+const L = {sh:11, el:13, wr:15, hip:23, kn:25, an:27}, R = {sh:12, el:14, wr:16, hip:24, kn:26, an:28};
+const clamp01 = v => Math.max(0, Math.min(1, v));
+const COL = {acc:'#ff5a1f', good:'#12a150', warn:'#d99a00', bad:'#e5383b'};
+
+const MSG = {
+  sag:'شدّ بطنك، وسطك نازل', pike:'نزّل وسطك، خلي جسمك خط مستقيم',
+  depth:'انزل أكتر لحد ما كوعك يبقى ٩٠ درجة', lock:'افرد إيدك للآخر وإنت طالع',
+  tempo:'على مهلك، نزول وطلوع بهدوء', partial:'انزل أكتر، العدّة دي ما اتحسبتش',
+  great:'ممتازة', good:'كويسة', noBody:'خلي جسمك كله يبان في الكادر',
+  noPlank:'خد وضع الضغط، والكاميرا من جنبك', ready:'افرد إيدك عشان نبدأ', go:'جاهز، ابدأ'
+};
+const CRIT = [['body','استقامة الجسم'], ['depth','العمق'], ['lock','فرد الدراع'], ['tempo','الإيقاع']];
+
+function ang(a, b, c) {
+  const x1 = a.x-b.x, y1 = a.y-b.y, x2 = c.x-b.x, y2 = c.y-b.y;
+  const d = Math.hypot(x1, y1) * Math.hypot(x2, y2) || 1;
+  return Math.acos(Math.max(-1, Math.min(1, (x1*x2 + y1*y2) / d))) * 180 / Math.PI;
+}
+
+/* ---------- feedback: voice + beep ---------- */
+let voiceOn = true, lastSpoke = 0, actx = null, arVoice = null;
+const pickVoice = () => { arVoice = speechSynthesis.getVoices().find(v => v.lang.toLowerCase().startsWith('ar')) || null; };
+if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+function beep(good) {
+  if (!voiceOn) return;
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.frequency.value = good ? 880 : 300; o.type = good ? 'sine' : 'square';
+    g.gain.setValueAtTime(.18, actx.currentTime); g.gain.exponentialRampToValueAtTime(.001, actx.currentTime + .25);
+    o.connect(g).connect(actx.destination); o.start(); o.stop(actx.currentTime + .26);
+  } catch (e) {}
+}
+function say(text, force) {
+  if (!voiceOn || !arVoice) return;          // no Arabic voice on this device: beeps carry it
+  const now = performance.now();
+  if (!force && now - lastSpoke < 1800) return;
+  lastSpoke = now;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.voice = arVoice; u.lang = arVoice.lang; u.rate = 1.05;
+  speechSynthesis.speak(u);
+}
+
+/* ---------- the coach: pure (landmarks, time) -> state ---------- */
+let coach;
+function resetCoach() {
+  coach = {state:'wait', reps:[], partials:0, e:null, b:null, rep:null, cueAt:-9, lost:0, live:null};
+  setMsg(MSG.noPlank, ''); renderSummary();
+}
+
+function sideOf(lm) {
+  const vis = s => [s.sh, s.el, s.wr, s.hip, s.kn].reduce((t, i) => t + (lm[i]?.visibility ?? 0), 0);
+  return vis(L) >= vis(R) ? L : R;
+}
+const seen = p => p && (p.visibility ?? 1) >= .5;
+
+function analyze(lm, t) {
+  const c = coach, S = sideOf(lm), P = k => lm[S[k]];
+  const sh = P('sh'), el = P('el'), wr = P('wr'), hip = P('hip');
+  // ankles often score low from a floor-level camera: fall back to the knee
+  const foot = seen(P('an')) ? P('an') : P('kn');
+  if (![sh, el, wr, hip, foot].every(seen)) {
+    if (++c.lost > 12) { c.e = c.b = null; c.live = null; abort(); setMsg(MSG.noBody, ''); }
+    return S;
+  }
+  c.lost = 0;
+  const e0 = ang(sh, el, wr), b0 = ang(sh, hip, foot);
+  c.e = c.e == null ? e0 : c.e + .45 * (e0 - c.e);
+  c.b = c.b == null ? b0 : c.b + .45 * (b0 - c.b);
+  const e = c.e, b = c.b;
+  const dx = foot.x - sh.x, dy = foot.y - sh.y;
+  const tilt = Math.atan2(Math.abs(dy), Math.abs(dx)) * 180 / Math.PI;
+  const yLine = Math.abs(dx) > 1 ? sh.y + dy * (hip.x - sh.x) / dx : hip.y;
+  const dir = hip.y > yLine ? 'sag' : 'pike';     // y grows downward
+  c.live = {e, b};
+
+  if (tilt > 50 || wr.y < sh.y) { abort(); setMsg(MSG.noPlank, ''); return S; }
+
+  switch (c.state) {
+    case 'wait':
+      if (e > 150) { c.state = 'top'; setMsg(MSG.go, 'acc'); say(MSG.go, true); }
+      else setMsg(MSG.ready, '');
+      break;
+    case 'top':
+      if (e < 140) startRep(t, e, b);
+      break;
+    case 'down': {
+      const r = c.rep;
+      r.minE = Math.min(r.minE, e);
+      if (b < r.minB) { r.minB = b; r.dir = dir; }
+      if (b < 155 && t - c.cueAt > 2.5) { c.cueAt = t; setMsg(MSG[dir], 'bad'); say(MSG[dir]); }
+      if (e > 150) { r.t1 = t; r.maxE = e; c.state = 'fin'; }
+      break;
+    }
+    case 'fin': {   // keep watching ~0.45s at the top to judge the lockout
+      const r = c.rep;
+      r.maxE = Math.max(r.maxE, e);
+      if (b < r.minB) { r.minB = b; r.dir = dir; }
+      if (e < 140 || t - r.t1 > .45) {
+        finish(r); c.rep = null; c.state = 'top';
+        if (e < 140) startRep(t, e, b);
+      }
+      break;
+    }
+  }
+  return S;
+}
+function startRep(t, e, b) { coach.rep = {t0:t, minE:e, minB:b, dir:null, maxE:0}; coach.state = 'down'; }
+function abort() { if (coach.state !== 'wait') { coach.state = 'wait'; coach.rep = null; } }
+
+function finish(r) {
+  const c = coach;
+  if (r.minE > 120) { c.partials++; setMsg(MSG.partial, 'bad'); say('انزل أكتر', true); beep(false); renderSummary(); return; }
+  const dur = r.t1 - r.t0;
+  const s = {
+    body:  clamp01((r.minB - 150) / 15) * 100,
+    depth: clamp01((120 - r.minE) / 30) * 100,
+    lock:  clamp01((r.maxE - 145) / 15) * 100,
+    tempo: clamp01((dur - .6) / .6) * 100
+  };
+  const score = Math.round(.35*s.body + .35*s.depth + .15*s.lock + .15*s.tempo);
+  // CRIT is in priority order: a sagging back matters more than a fast rep
+  const worst = CRIT.map(([k]) => [k, s[k]]).find(f => f[1] < 70);
+  const key = worst ? (worst[0] === 'body' ? (r.dir || 'sag') : worst[0]) : null;
+  const n = c.reps.length + 1;
+  c.reps.push({n, score, s, key, minE:r.minE, minB:r.minB, maxE:r.maxE, dur});
+  setMsg(`${n} · ${score}% · ${key ? MSG[key] : (score >= 90 ? MSG.great : MSG.good)}`, key ? 'bad' : 'good');
+  say(key ? `${n}، ${MSG[key]}` : String(n), true);
+  beep(!key);
+  renderSummary();
+}
+
+/* ---------- UI ---------- */
+let msgNow = '';
+function setMsg(text, tone) {
+  if (text + tone === msgNow) return;
+  msgNow = text + tone;
+  const el = $('#cue'); el.textContent = text; el.dataset.tone = tone;
+}
+const colorFor = v => v >= 85 ? COL.good : v >= 60 ? COL.warn : COL.bad;
+function renderSummary() {
+  const reps = coach.reps;
+  $('#reps').textContent = reps.length;
+  $('#last').textContent = reps.length ? reps[reps.length - 1].score + '%' : '--';
+  const avg = reps.length ? Math.round(reps.reduce((t, r) => t + r.score, 0) / reps.length) : null;
+  $('#avg').textContent = avg == null ? '--' : avg + '%';
+  $('#avg').style.color = avg == null ? '' : colorFor(avg);
+  $('#avgNote').textContent = reps.length
+    ? `متوسط ${reps.length} عدّة` + (coach.partials ? ` · ${coach.partials} ما اتحسبتش` : '')
+    : (coach.partials ? `${coach.partials} عدّة ما اتحسبتش` : 'لسه ما فيش عدّات');
+  $('#bars').innerHTML = CRIT.map(([k, label]) => {
+    const v = reps.length ? Math.round(reps.reduce((t, r) => t + r.s[k], 0) / reps.length) : 0;
+    return `<div class="bar"><div><span>${label}</span><span>${reps.length ? v + '%' : '--'}</span></div><i><b style="width:${v}%;background:${colorFor(v)}"></b></i></div>`;
+  }).join('');
+  $('#chips').innerHTML = reps.length
+    ? reps.slice(-24).map(r => `<span class="chip" style="background:${colorFor(r.score)}" title="${r.key ? MSG[r.key] : MSG.great}">${r.n}: ${r.score}%</span>`).join('')
+    : '<span class="empty">كل عدّة هتظهر هنا بنسبتها.</span>';
+}
+function hud() {
+  const l = coach.live;
+  $('#live').textContent = l ? `elbow ${Math.round(l.e)}°  ·  body ${Math.round(l.b)}°` : '--';
+}
+function setStatus(t, err) { const s = $('#status'); s.textContent = t; s.classList.toggle('err', !!err); }
+
+/* ---------- drawing ---------- */
+function drawPose(lm, S, o) {
+  const W = cv.width, lw = Math.max(3, W / 240);
+  const at = p => { const x = p.x * o.k + o.ox; return [o.mirror ? W - x : x, p.y * o.k + o.oy]; };
+  const line = (pts, color, w) => {
+    ctx.beginPath(); pts.forEach((p, i) => { const [x, y] = at(p); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+    ctx.strokeStyle = color; ctx.lineWidth = w; ctx.lineCap = ctx.lineJoin = 'round'; ctx.stroke();
+  };
+  const P = k => lm[S[k]];
+  const foot = seen(P('an')) ? P('an') : P('kn');
+  if (o.avatar) {          // the coach figure itself
+    const body = '#cfd6df';
+    line([P('an'), P('kn'), P('hip'), P('sh')], body, lw * 7);
+    line([P('sh'), P('el'), P('wr')], body, lw * 5);
+    const [hx, hy] = at(lm[0]); ctx.beginPath(); ctx.arc(hx, hy, lw * 5.5, 0, 7); ctx.fillStyle = body; ctx.fill();
+  }
+  const b = coach.live?.b ?? 180;
+  line([P('sh'), P('hip'), foot], b >= 160 ? COL.good : b >= 150 ? COL.warn : COL.bad, lw * 1.6);
+  line([P('sh'), P('el'), P('wr')], COL.acc, lw * 1.6);
+  for (const k of ['sh', 'el', 'wr', 'hip']) {
+    const [x, y] = at(P(k)); ctx.beginPath(); ctx.arc(x, y, lw * 1.6, 0, 7); ctx.fillStyle = '#fff'; ctx.fill();
+  }
+  if (coach.live) {
+    const [x, y] = at(P('el')), txt = Math.round(coach.live.e) + '°';
+    ctx.font = `600 ${Math.round(lw * 5)}px Alexandria, sans-serif`;
+    const w = ctx.measureText(txt).width + lw * 4, h = lw * 7.5;
+    ctx.fillStyle = 'rgba(0,0,0,.65)'; ctx.fillRect(x - w / 2, y - h * 1.7, w, h);
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x, y - h * 1.2);
+  }
+}
+
+/* ---------- avatar: a side-view push-up with simple 2-bone IK ---------- */
+let avGood = true, avStart = performance.now();
+const BAD = [{depth:1, hip:26}, {depth:.32, hip:0}, {depth:1, hip:-24}, {depth:.12, hip:0}, {depth:1, hip:0}];
+function avatarPose(t) {
+  const per = avGood ? 2.4 : 1.1, i = Math.floor(t / per), ph = (t % per) / per;
+  const cfg = avGood ? {depth:1, hip:0} : BAD[i % BAD.length];
+  const k = (1 - Math.cos(ph * 2 * Math.PI)) / 2 * cfg.depth;
+  const A = {x:60, y:185}, Ls = 200, sy = 92.5 + k * 57.5;
+  const th = Math.asin((A.y - sy) / Ls);
+  const S = {x:A.x + Ls * Math.cos(th), y:sy}, Wr = {x:237, y:188};
+  const u = 48, f = 48, d = Math.min(Math.hypot(Wr.x - S.x, Wr.y - S.y), u + f - .01);
+  const a = Math.atan2(Wr.y - S.y, Wr.x - S.x), cA = Math.acos((u*u + d*d - f*f) / (2*u*d));
+  const E = {x:S.x + u * Math.cos(a + cA), y:S.y + u * Math.sin(a + cA)};
+  const off = cfg.hip * k, nx = Math.sin(th), ny = Math.cos(th);
+  const H = {x:(A.x + S.x) / 2 + off * nx, y:(A.y + S.y) / 2 + off * ny};
+  const K = {x:(A.x + H.x) / 2, y:(A.y + H.y) / 2};
+  const Hd = {x:S.x + 26 * Math.cos(th), y:S.y - 26 * Math.sin(th) - 4};
+  const lm = [];
+  const put = (ids, p) => ids.forEach(id => lm[id] = {x:p.x, y:p.y, visibility:1});
+  put([0], Hd); put([11, 12], S); put([13, 14], E); put([15, 16], Wr);
+  put([23, 24], H); put([25, 26], K); put([27, 28], A);
+  return lm;
+}
+
+/* ---------- media + main loop ---------- */
+let mode = 'avatar', landmarker = null, loading = null, stream = null, facing = 'user', mirror = false;
+let lastVT = -1, ts = 0, objUrl = null, wakeLock = null;
+
+function ensureModel() {
+  if (landmarker) return Promise.resolve(landmarker);
+  if (loading) return loading;
+  setStatus('بنحمّل موديل تتبع الجسم (حوالي ٩ ميجا، أول مرة بس)…');
+  loading = (async () => {
+    const {PoseLandmarker, FilesetResolver} = await import(CDN);
+    const fs = await FilesetResolver.forVisionTasks(CDN + '/wasm');
+    const make = delegate => PoseLandmarker.createFromOptions(fs, {
+      baseOptions:{modelAssetPath:MODEL, delegate}, runningMode:'VIDEO', numPoses:1,
+      minPoseDetectionConfidence:.5, minPosePresenceConfidence:.5, minTrackingConfidence:.5
+    });
+    try { landmarker = await make('GPU'); } catch (e) { landmarker = await make('CPU'); }
+    setStatus('');
+    return landmarker;
+  })();
+  loading.catch(e => { loading = null; setStatus('الموديل ما اتحمّلش. اتأكد من النت وجرّب تاني.', true); console.error(e); });
+  return loading;
+}
+
+function stopMedia() {
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  video.pause(); video.srcObject = null; video.removeAttribute('src'); video.load();
+  if (objUrl) { URL.revokeObjectURL(objUrl); objUrl = null; }
+}
+function setMode(m) {
+  mode = m; lastVT = -1;
+  video.classList.toggle('hide', m === 'avatar');
+  video.classList.toggle('mirror', m === 'cam' && mirror);
+  $('#btnAv').setAttribute('aria-pressed', m === 'avatar');
+  $('#btnFlip').disabled = m !== 'cam';
+  $('#rotate').classList.toggle('show', m !== 'avatar');
+  resetCoach();
+  if (m === 'avatar') setMsg('الأفاتار بيوريك الحركة ' + (avGood ? 'الصح' : 'الغلط والتطبيق بيصححها'), '');
+}
+async function wake() { try { wakeLock = await navigator.wakeLock?.request('screen'); } catch (e) {} }
+function unlockAudio() {   // iOS needs a user gesture before speech/sound
+  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch (e) {}
+  if (arVoice) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); }
+}
+
+async function startCam() {
+  unlockAudio();
+  if (!navigator.mediaDevices?.getUserMedia) {
+    setStatus('الكاميرا محتاجة الصفحة تتفتح من رابط https أو localhost.', true); return;
+  }
+  try {
+    await ensureModel();
+    stopMedia();
+    stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:facing, width:{ideal:1280}, height:{ideal:720}}, audio:false});
+    video.srcObject = stream; await video.play();
+    mirror = facing === 'user';
+    setMode('cam'); wake(); setStatus('');
+  } catch (e) {
+    console.error(e);
+    setStatus(e.name === 'NotAllowedError' ? 'محتاجين إذن الكاميرا. اسمح بيه من إعدادات المتصفح.' : 'الكاميرا ما اشتغلتش: ' + e.message, true);
+  }
+}
+async function startFile(file) {
+  unlockAudio();
+  try {
+    await ensureModel();
+    stopMedia();
+    objUrl = URL.createObjectURL(file);
+    video.src = objUrl; video.muted = true; mirror = false;
+    setMode('file');
+    await video.play();
+    setStatus('بنحلل الفيديو…');
+  } catch (e) { console.error(e); setStatus('الفيديو ده ما اشتغلش: ' + e.message, true); }
+}
+video.addEventListener('ended', () => {
+  if (mode !== 'file') return;
+  const n = coach.reps.length, avg = n ? Math.round(coach.reps.reduce((t, r) => t + r.score, 0) / n) : 0;
+  setStatus(n ? `خلصنا: ${n} عدّة، متوسط أداءك ${avg}%.` : 'خلصنا، بس ما لقيناش عدّات. اتأكد إن الفيديو من الجنب وجسمك كله باين.');
+  setMsg(n ? `متوسط أداءك ${avg}%` : MSG.noBody, n ? (avg >= 85 ? 'good' : 'bad') : '');
+});
+
+function loop() {
+  requestAnimationFrame(loop);
+  const now = performance.now();
+  if (mode === 'avatar') {
+    if (cv.width !== 1280) { cv.width = 1280; cv.height = 720; }
+    const lm = avatarPose((now - avStart) / 1000);
+    const S = analyze(lm, now / 1000);
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    const k = 3.6, ox = (1280 - 300 * k) / 2 - 50, oy = 500 - 190 * k;   // ground clear of the cue banner
+    ctx.fillStyle = '#2a3038'; ctx.fillRect(0, 190 * k + oy, 1280, 6);
+    drawPose(lm, S, {k, ox, oy, mirror:false, avatar:true});
+  } else if (landmarker && video.readyState >= 2 && !video.paused && !video.ended) {
+    if (video.currentTime === lastVT) return;
+    lastVT = video.currentTime;
+    if (cv.width !== video.videoWidth || cv.height !== video.videoHeight) { cv.width = video.videoWidth; cv.height = video.videoHeight; }
+    ts = Math.max(ts + 1, now);
+    let res;
+    try { res = landmarker.detectForVideo(video, ts); }
+    catch (e) { console.error(e); setStatus('تتبع الجسم وقف على الجهاز ده: ' + e.message, true); video.pause(); return; }
+    const t = mode === 'file' ? video.currentTime : now / 1000;
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    const raw = res.landmarks && res.landmarks[0];
+    const lm = raw ? raw.map(p => ({x:p.x * cv.width, y:p.y * cv.height, visibility:p.visibility})) : [];
+    const S = analyze(lm, t);
+    if (raw) drawPose(lm, S, {k:1, ox:0, oy:0, mirror, avatar:false});
+  }
+  hud();
+}
+
+/* ---------- wiring ---------- */
+$('#btnCam').onclick = startCam;
+$('#file').onchange = e => { const f = e.target.files[0]; if (f) startFile(f); e.target.value = ''; };
+$('#btnFlip').onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; startCam(); };
+$('#btnVoice').onclick = e => {
+  voiceOn = !voiceOn; e.currentTarget.setAttribute('aria-pressed', voiceOn);
+  e.currentTarget.textContent = voiceOn ? 'الصوت شغّال' : 'الصوت مقفول';
+  if (voiceOn) { unlockAudio(); if (!arVoice) setStatus('الجهاز ده ما فيهوش صوت عربي، هنكلمك بصفارة: عالية للعدّة الصح وواطية للغلط.'); }
+};
+$('#btnAv').onclick = () => { stopMedia(); avStart = performance.now(); setMode('avatar'); setStatus(''); };
+$('#btnReset').onclick = () => { resetCoach(); setStatus(''); };
+const avSet = good => {
+  avGood = good; $('#avGood').setAttribute('aria-pressed', good); $('#avBad').setAttribute('aria-pressed', !good);
+  stopMedia(); avStart = performance.now(); setMode('avatar');
+};
+$('#avGood').onclick = () => avSet(true);
+$('#avBad').onclick = () => avSet(false);
+
+window.formah = {ensureModel, get coach() { return coach; }, analyze, avatarPose, resetCoach, setAvatar: g => { avGood = g; }};   // for debugging
+resetCoach(); setMode('avatar'); loop();
+}
+</script>
+</body>
+</html>
