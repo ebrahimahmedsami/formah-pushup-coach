@@ -1,0 +1,1188 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>فورمة · مدرّب التمارين</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Changa:wght@500;700;800&family=Readex+Pro:wght@400;500;600&display=swap" rel="stylesheet">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<style>
+:root{
+  --black:#000;--panel:#15120d;--raise:#201a11;--line:#3a3020;
+  --gold:#d6a531;--gold-hi:#f2d27c;--text:#f5efe2;--mute:#a3987f;
+  --good:#3dbb7d;--warn:#f0a030;--bad:#ef5350;
+  --display:Changa,'Readex Pro',system-ui,sans-serif;
+  --gut:max(16px,4vw);
+  color-scheme:dark;
+}
+*{box-sizing:border-box;min-width:0}
+html,body{background:var(--black)}
+body{margin:0;color:var(--text);font:16px/1.65 'Readex Pro',system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+button,.filebtn{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,.filebtn:focus-within{outline:2px solid var(--gold-hi);outline-offset:3px}
+button:disabled{opacity:.4;cursor:default}
+h1,h2{font-family:var(--display);font-weight:800;line-height:1.15;margin:0}
+
+/* ---------- views ---------- */
+.view{display:none}
+body[data-view=home] #home,body[data-view=ex] #exv{display:block}
+
+/* ---------- home ---------- */
+#home{max-width:1080px;margin:0 auto;padding:calc(20px + env(safe-area-inset-top)) var(--gut) 40px;min-height:100dvh;flex-direction:column}
+body[data-view=home] #home{display:flex}
+.logo{font-family:var(--display);font-weight:800;font-size:26px;color:var(--gold);letter-spacing:.01em}
+#home h1{font-size:clamp(34px,7vw,64px);margin:clamp(28px,7vh,72px) 0 6px}
+.lede{color:var(--mute);margin:0 0 clamp(20px,4vh,36px);max-width:34em}
+.picks{display:grid;grid-template-columns:1fr;gap:14px}
+@media (min-width:760px){.picks{grid-template-columns:1fr 1fr;gap:20px}}
+.pick{position:relative;display:grid;grid-template-columns:1fr auto;align-items:end;gap:4px 16px;text-align:start;
+  padding:18px 22px 20px;border:1px solid var(--line);border-radius:22px;background:var(--panel);overflow:hidden;transition:border-color .2s}
+.pick:hover,.pick:active{border-color:var(--gold)}
+.pick .fig{grid-column:1/-1;width:100%;height:clamp(92px,24vw,190px);margin-bottom:10px}
+.pick .fig path{fill:none;stroke:var(--gold);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.pick .fig .floor{stroke:var(--line);stroke-width:1.5}
+.pick .fig circle{fill:none;stroke:var(--gold);stroke-width:2.2}
+.pname{position:relative;font-family:var(--display);font-weight:800;font-size:clamp(40px,8vw,72px);line-height:1;color:var(--gold-hi)}
+.pname{grid-column:1}
+.pmeta{position:relative;grid-column:1;color:var(--mute);font-size:14px}
+.pgo{position:relative;grid-row:2/4;grid-column:2;align-self:end;width:44px;height:44px;border-radius:50%;background:var(--gold);color:#000;display:grid;place-items:center}
+.pgo svg{width:20px;height:20px}
+.foot{margin-top:auto;padding-top:28px;color:var(--mute);font-size:13px}
+@media (prefers-reduced-motion:no-preference){
+  .pick .fig path:not(.floor){stroke-dasharray:var(--len);animation:draw 1.1s .15s cubic-bezier(.6,0,.2,1) both}
+  .pick+.pick .fig path:not(.floor){animation-delay:.35s}
+  @keyframes draw{from{stroke-dashoffset:var(--len)}to{stroke-dashoffset:0}}
+}
+
+/* ---------- exercise page ---------- */
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;max-width:1240px;margin:0 auto;padding:calc(10px + env(safe-area-inset-top)) var(--gut) 6px}
+.back{display:flex;align-items:center;gap:6px;min-height:44px;padding:0 14px 0 10px;border:1px solid var(--line);border-radius:999px;background:transparent;font-size:15px}
+.back svg{width:18px;height:18px}
+#exv main{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;max-width:1240px;margin:0 auto;padding:6px var(--gut) 48px}
+@media (min-width:960px){#exv main{grid-template-columns:minmax(0,1fr) 360px;gap:28px;align-items:start}}
+#ctrlTitle{font-size:clamp(34px,6vw,52px);color:var(--gold-hi)}
+.intro{color:var(--mute);margin:2px 0 14px;max-width:40em}
+
+.stage{position:relative;background:#050403;border:1px solid var(--line);border-radius:20px;overflow:hidden;aspect-ratio:4/3;color:#fff}
+@media (min-width:700px){.stage{aspect-ratio:16/9}}
+.stage video,.stage canvas#cv,#av3d{position:absolute;inset:0;width:100%;height:100%}
+.stage video,.stage canvas#cv{object-fit:contain}
+#av3d canvas{display:block;width:100%!important;height:100%!important;touch-action:none;cursor:grab}
+.stage.avatar video,.stage.avatar #cv,.stage.avatar .hud{visibility:hidden}
+.stage.live #av3d,.stage.live #hint,.stage.live #btnDemo{display:none}
+.mirror{transform:scaleX(-1)}
+#hint{position:absolute;top:12px;inset-inline-start:14px;font-size:12px;color:rgba(245,239,226,.55);pointer-events:none}
+#btnDemo{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;min-height:44px;padding:0 18px;border:0;border-radius:999px;background:rgba(0,0,0,.6);backdrop-filter:blur(6px);border:1px solid var(--gold);color:var(--gold-hi);font-size:15px;white-space:nowrap}
+#btnDemo svg{width:16px;height:16px}
+#btnDemo[aria-pressed=true]{background:var(--gold);color:#000}
+
+/* live: the camera takes the whole screen */
+body.live{overflow:hidden}
+body.live .stage{position:fixed;inset:0;z-index:40;width:100vw;height:100dvh;aspect-ratio:auto;border:0;border-radius:0;background:#000}
+.hud{position:absolute;inset:0;pointer-events:none;display:flex;flex-direction:column;justify-content:space-between;
+  padding:calc(10px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left))}
+.hud button{pointer-events:auto}
+.hud .top{display:flex;align-items:flex-start;gap:8px}
+.cnt{background:rgba(0,0,0,.55);backdrop-filter:blur(6px);border-radius:12px;padding:4px 12px;text-align:center;line-height:1.1}
+.cnt strong{display:block;font-family:var(--display);font-weight:800;font-size:clamp(22px,4.2vw,34px);color:var(--gold-hi);font-variant-numeric:tabular-nums}
+.cnt span{font-size:11px;color:rgba(245,239,226,.75)}
+#live{margin-inline-start:auto;align-self:center;font-size:11px;background:rgba(0,0,0,.5);border-radius:999px;padding:3px 10px;unicode-bidi:plaintext;white-space:nowrap;color:rgba(245,239,226,.8)}
+.ico{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;border:1px solid rgba(245,239,226,.18);background:rgba(0,0,0,.6);backdrop-filter:blur(6px);color:#fff}
+.ico svg{width:20px;height:20px}
+.hud .bottom{display:flex;flex-direction:column;align-items:center;gap:8px}
+#cue{max-width:min(92%,560px);text-align:center;font-weight:500;font-size:14px;line-height:1.5;padding:7px 14px;border-radius:12px;background:rgba(0,0,0,.62);backdrop-filter:blur(6px)}
+#cue:empty{display:none}
+#cue[data-tone=good]{background:rgba(61,187,125,.92)}#cue[data-tone=bad]{background:rgba(239,83,80,.92)}#cue[data-tone=acc]{background:var(--gold);color:#000}
+#rotate{display:none;margin:0;font-size:12px;color:var(--gold-hi);background:rgba(0,0,0,.55);padding:3px 10px;border-radius:999px}
+@media (orientation:portrait) and (max-width:700px){#rotate.show{display:block}}
+.ctl{display:flex;gap:8px}
+.pill{min-height:40px;padding:0 14px;border-radius:999px;border:1px solid rgba(245,239,226,.18);background:rgba(0,0,0,.6);backdrop-filter:blur(6px);color:#fff;font-size:13px}
+.pill[aria-pressed=false]{color:var(--mute)}
+
+.actions{display:grid;grid-template-columns:1fr;gap:10px;margin-top:14px}
+@media (min-width:560px){.actions{grid-template-columns:1.4fr 1fr}}
+.main,.filebtn{display:flex;align-items:center;justify-content:center;gap:10px;min-height:54px;border-radius:14px;font-size:16px;font-weight:600;padding:0 18px}
+.main{border:0;background:var(--gold);color:#000}
+.main:active{background:var(--gold-hi)}
+.main svg,.filebtn svg{width:20px;height:20px}
+.filebtn{position:relative;border:1px solid var(--line);background:transparent;color:var(--text)}
+.filebtn input{position:absolute;opacity:0;width:1px;height:1px}
+
+/* panels */
+aside{display:flex;flex-direction:column;gap:14px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px}
+.panel h2{font-size:20px;margin-bottom:12px}
+.panel h3{font-family:var(--display);font-size:16px;font-weight:700;margin:18px 0 8px}
+.score{display:flex;align-items:baseline;gap:10px;margin-bottom:8px}
+.score strong{font-family:var(--display);font-size:52px;font-weight:800;line-height:1;color:var(--gold-hi);font-variant-numeric:tabular-nums}
+.score span{color:var(--mute);font-size:14px}
+.bar{margin:9px 0}
+.bar div{display:flex;justify-content:space-between;font-size:14px}
+.bar i{display:block;height:6px;border-radius:99px;background:var(--raise);overflow:hidden;margin-top:5px}
+.bar i b{display:block;height:100%;width:0;border-radius:99px;transition:width .4s}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.chip{font-size:13px;padding:2px 10px;border-radius:99px;color:#000;font-weight:500;font-variant-numeric:tabular-nums}
+.empty{color:var(--mute);font-size:14px}
+#notes{font-size:14px}
+#notes p{margin:0 0 8px}
+#notes .okline{color:var(--good)}
+.log{padding-inline-start:20px;margin:8px 0 0;max-height:360px;overflow:auto}
+.log>li{margin:0 0 8px}
+.log ul{padding-inline-start:16px;margin:2px 0 0}
+.log li li{margin:2px 0}
+.sev-bad{color:var(--bad)}.sev-minor{color:var(--warn)}.sev-ok{color:var(--good)}
+.rowbtns{display:flex;gap:8px;margin-top:12px}
+.ghost{flex:1;min-height:42px;border-radius:12px;border:1px solid var(--line);background:transparent;font-size:14px}
+details{font-size:14px;color:var(--mute)}
+details+details{margin-top:8px;border-top:1px solid var(--line);padding-top:8px}
+details summary{cursor:pointer;color:var(--text);font-weight:500;min-height:36px;display:flex;align-items:center}
+details ul{padding-inline-start:18px;margin:6px 0 0}
+details li{margin:4px 0}
+
+/* status toast: visible on every view, the full-screen camera included */
+#status{position:fixed;z-index:60;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);width:max-content;max-width:min(92vw,560px);margin:0;
+  padding:9px 16px;border-radius:12px;background:var(--raise);border:1px solid var(--line);color:var(--text);font-size:13px;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+#status:empty{display:none}
+#status.err{border-color:var(--bad)}
+body.live #status{bottom:auto;top:calc(64px + env(safe-area-inset-top))}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body data-view="home">
+
+<div id="home" class="view">
+  <span class="logo">فورمة</span>
+  <h1>اختار تمرينك</h1>
+  <p class="lede">اتفرج على الحركة الصح، وبعدين افتح الكاميرا: هتعدّ عدّاتك وتصحّحلك بالصوت.</p>
+  <div class="picks">
+    <button class="pick" data-ex="pushup">
+      <svg class="fig" data-fig="pushup" aria-hidden="true"></svg>
+      <span class="pname">الضغط</span>
+      <span class="pmeta">صدر وكتف ودراع، والموبايل على الأرض من جنبك</span>
+      <span class="pgo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></span>
+    </button>
+    <button class="pick" data-ex="situp">
+      <svg class="fig" data-fig="situp" aria-hidden="true"></svg>
+      <span class="pname">البطن</span>
+      <span class="pmeta">عضلات البطن، وإنت نايم على ضهرك</span>
+      <span class="pgo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></span>
+    </button>
+  </div>
+  <p class="foot">نموذج تجريبي. كل التحليل بيحصل على موبايلك، والفيديو ما بيتبعتش لأي مكان.</p>
+</div>
+
+<div id="exv" class="view">
+  <div class="topbar">
+    <button class="back" id="btnBack"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>التمارين</button>
+    <span class="logo">فورمة</span>
+  </div>
+  <main>
+    <section>
+      <h1 id="ctrlTitle">الضغط</h1>
+      <p class="intro" id="exIntro"></p>
+      <div class="stage avatar" id="stage">
+        <div id="av3d"></div>
+        <video id="vid" playsinline muted></video>
+        <canvas id="cv" width="1280" height="720"></canvas>
+        <div id="hint">اسحب عشان تلف الجسم</div>
+        <button id="btnDemo" aria-pressed="false"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg><span>اتفرج على الحركة</span></button>
+        <div class="hud">
+          <div class="top">
+            <button class="ico" id="btnStop" aria-label="اقفل الكاميرا"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+            <div class="cnt"><strong id="reps">0</strong><span>عدّة</span></div>
+            <div class="cnt"><strong id="last">--</strong><span>آخر عدّة</span></div>
+            <div id="live">--</div>
+          </div>
+          <div class="bottom">
+            <div id="cue"></div>
+            <p id="rotate">لف الموبايل بالعرض عشان الجسم كله يبان</p>
+            <div class="ctl">
+              <button class="pill" id="btnFlip">حوّل للكاميرا الأمامية</button>
+              <button class="pill" id="btnVoice" aria-pressed="true">الصوت شغّال</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="actions">
+        <button class="main" id="btnCam"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8a2 2 0 0 1 2-2h2l2-2h6l2 2h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.5"/></svg>افتح الكاميرا وجرّب</button>
+        <label class="filebtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>ارفع فيديو
+          <input type="file" id="file" accept="video/*">
+        </label>
+      </div>
+    </section>
+
+    <aside>
+      <section class="panel" id="results">
+        <h2>نتيجتك</h2>
+        <div class="score"><strong id="avg">--</strong><span id="avgNote">لسه ما فيش عدّات</span></div>
+        <div id="bars"></div>
+        <div class="chips" id="chips"></div>
+        <h3>الأخطاء والملاحظات</h3>
+        <div id="notes"></div>
+        <div class="rowbtns">
+          <button class="ghost" id="btnCopy" hidden>انسخ التقرير</button>
+          <button class="ghost" id="btnReset">صفّر العدّاد</button>
+        </div>
+      </section>
+      <section class="panel">
+        <details open><summary>حط الموبايل إزاي</summary><ul id="tips"></ul></details>
+        <details><summary>النسبة بتتحسب إزاي</summary><ul id="rules"></ul></details>
+      </section>
+    </aside>
+  </main>
+</div>
+
+<p id="status" role="status"></p>
+<script>
+{
+// two CDNs for the same pinned package: a phone on a flaky or filtered network may fail one of them
+const VISION = ['https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14', 'https://unpkg.com/@mediapipe/tasks-vision@0.10.14'];
+const MODEL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task';
+
+const $ = s => document.querySelector(s);
+const video = $('#vid'), cv = $('#cv'), ctx = cv.getContext('2d'), stage = $('#stage');
+const L = {sh:11, el:13, wr:15, hip:23, kn:25, an:27}, R = {sh:12, el:14, wr:16, hip:24, kn:26, an:28};
+const clamp01 = v => Math.max(0, Math.min(1, v));
+const PART = {sh:'كتفك', el:'كوعك', wr:'إيدك', hip:'وسطك', kn:'ركبتك', an:'رجلك'};
+const missing = o => Object.entries(o).filter(([, p]) => !seen(p)).map(([k]) => PART[k]);
+const median = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), h = s.length >> 1; return s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2; };
+const rnd = Math.round;
+const pc = v => `⁦${v}%⁩`;   // isolate "93%" so Arabic text around it does not flip it to "%93"
+const COL = {acc:'#d6a531', good:'#3dbb7d', warn:'#f0a030', bad:'#ef5350'};
+const lerp = (a, b, t) => ({x:a.x + (b.x - a.x) * t, y:a.y + (b.y - a.y) * t});
+const seen = p => p && (p.visibility ?? 1) >= .5;
+function ang(a, b, c) {
+  const x1 = a.x-b.x, y1 = a.y-b.y, x2 = c.x-b.x, y2 = c.y-b.y;
+  const d = Math.hypot(x1, y1) * Math.hypot(x2, y2) || 1;
+  return Math.acos(Math.max(-1, Math.min(1, (x1*x2 + y1*y2) / d))) * 180 / Math.PI;
+}
+function sideOf(lm, keys) {
+  const vis = s => keys.reduce((t, k) => t + (lm[s[k]]?.visibility ?? 0), 0);
+  return vis(L) >= vis(R) ? L : R;
+}
+function ik(S, W, u, f) {   // two-bone IK in the side plane; the elbow bends back toward the feet (smaller x)
+  const d = Math.min(Math.hypot(W.x - S.x, W.y - S.y), u + f - .001), a = Math.atan2(W.y - S.y, W.x - S.x);
+  const c = Math.acos(Math.max(-1, Math.min(1, (u*u + d*d - f*f) / (2*u*d))));
+  const e1 = {x:S.x + u * Math.cos(a + c), y:S.y + u * Math.sin(a + c)}, e2 = {x:S.x + u * Math.cos(a - c), y:S.y + u * Math.sin(a - c)};
+  return e1.x < e2.x ? e1 : e2;
+}
+// body proportions in metres, measured from the 3D model's skeleton (hip joint to shoulder joint, etc.)
+const B = {upper:.278, fore:.283, torso:.469, thigh:.443, shin:.445, ankle:.084};
+
+/* ================= exercises =================
+   Poses are in metres in the side-view plane: x along the mat, y up, floor at y=0. */
+const EX = {
+  pushup: {
+    name:'الضغط', period:2.6,
+    crit:[['body','استقامة الجسم',.35], ['depth','العمق',.35], ['lock','فرد الدراع',.15], ['tempo','الإيقاع',.15]],
+    rules:['استقامة الجسم (كتف، وسط، كاحل): ٣٥٪', 'العمق، الكوع يوصل ٩٠ درجة: ٣٥٪', 'فرد الدراع للآخر فوق: ١٥٪', 'الإيقاع، العدّة ما تقلش عن ثانية: ١٥٪', 'لو الكوع ما نزلش تحت ١٢٠ درجة العدّة ما بتتحسبش.', 'لو رجلك مش باينة في الكادر، استقامة الجسم ما بتدخلش في النسبة.'],
+    tips:['الموبايل على الأرض من <b>جنبك</b>، على بعد متر ونص لمترين.', 'الموبايل بالعرض. لازم راسك وكتفك وإيدك ووسطك يبانوا، ولو رجلك باينة كمان نقدر نحكم على استقامة جسمك.', 'نور كويس، ويفضل ما يكونش في شباك وراك.'],
+    msg:{sag:'شدّ بطنك، وسطك نازل', pike:'نزّل وسطك، خلي جسمك خط مستقيم', depth:'انزل أكتر لحد ما كوعك يبقى ٩٠ درجة',
+      lock:'افرد إيدك للآخر وإنت طالع', tempo:'على مهلك، نزول وطلوع بهدوء', partial:'انزل أكتر، العدّة دي ما اتحسبتش',
+      noPose:'خد وضع الضغط، والكاميرا من جنبك', ready:'افرد إيدك عشان نبدأ', inPose:'في وضع الضغط',
+      noRep:'شافك في وضع الضغط، بس ما لقاش عدّة كاملة: انزل لحد ما كوعك يقفل تحت 120 درجة واطلع لفوق.',
+      intro:'جسمك خط مستقيم من راسك لرجلك، وانزل لحد ما كوعك يبقى ٩٠ درجة'},
+    smooth:['e', 'b'],
+    measure(lm) {
+      const S = sideOf(lm, ['sh','el','wr','hip','kn']), P = k => lm[S[k]];
+      const sh = P('sh'), el = P('el'), wr = P('wr'), hip = P('hip');
+      if (![sh, el, wr, hip].every(seen)) return {err:'noBody', miss:missing({sh, el, wr, hip})};
+      // a floor camera often cuts the legs: ankle, else knee, else judge the reps without the body line
+      const foot = seen(P('an')) ? P('an') : seen(P('kn')) ? P('kn') : null;
+      const end = foot || hip, dx = end.x - sh.x, dy = end.y - sh.y;
+      const tilt = Math.atan2(Math.abs(dy), Math.abs(dx)) * 180 / Math.PI;
+      let b = null, dir = null;
+      if (foot) {
+        const yLine = Math.abs(dx) > 1 ? sh.y + dy * (hip.x - sh.x) / dx : hip.y;
+        b = ang(sh, hip, foot); dir = hip.y > yLine ? 'sag' : 'pike';
+      }
+      return {e:ang(sh, el, wr), b, dir, err:(tilt > 50 || wr.y < sh.y) ? 'noPose' : null, sh, el, wr, hip, foot};
+    },
+    live:m => `elbow ${rnd(m.e)}°  ·  body ${m.b == null ? '--' : rnd(m.b) + '°'}`,
+    // real arms rarely lock past ~155°; the lockout score still asks for more
+    atRest:m => m.e > 145, leaving:m => m.e < 130,
+    newRep:m => { const r = {minE:m.e, bs:[], minB:null, dir:null, maxE:0}; EX.pushup.addB(r, m); return r; },
+    // the body line is the second-worst reading of the rep: a sag or a pike has to show on two frames,
+    // so one misread hip is never reported as a mistake
+    addB(r, m) { if (m.b == null) return; r.bs.push({b:m.b, dir:m.dir}); const s = [...r.bs].sort((x, y) => x.b - y.b), w = s[Math.min(1, s.length - 1)]; r.minB = w.b; r.dir = w.dir; },
+    acc(r, m) { r.minE = Math.min(r.minE, m.e); this.addB(r, m); },
+    accFin(r, m) { r.maxE = Math.max(r.maxE, m.e); this.addB(r, m); },
+    liveCue:m => m.b != null && m.b < 155 ? m.dir : null,
+    judge(r, dur) {
+      if (r.minE > 120) return null;
+      return {s:{body:r.minB == null ? null : clamp01((r.minB - 150) / 15) * 100, depth:clamp01((120 - r.minE) / 30) * 100,
+        lock:clamp01((r.maxE - 145) / 15) * 100, tempo:clamp01((dur - .6) / .6) * 100}, keys:{body:r.dir || 'sag'}};
+    },
+    explain(r, s, dur) {
+      const out = [], add = (crit, text) => { const v = s[crit]; if (v != null && v < 85) out.push({crit, sev:v < 70 ? 'bad' : 'minor', text}); };
+      add('body', (r.dir === 'pike' ? 'وسطك كان عالي' : 'وسطك نزل') + ` (زاوية جسمك وصلت ${rnd(r.minB)}°، والمطلوب 165° أو أكتر)`);
+      add('depth', `ما نزلتش كفاية (كوعك وصل ${rnd(r.minE)}°، والمطلوب 90° أو أقل)`);
+      add('lock', `ما فردتش إيدك للآخر فوق (وصلت ${rnd(r.maxE)}°، والمطلوب 160°)`);
+      add('tempo', `العدّة كانت سريعة (${dur.toFixed(1)} ثانية، والمطلوب ثانية وربع أو أكتر)`);
+      return out;
+    },
+    partialText:r => `كوعك وصل ${rnd(r.minE)}° بس، ولازم ينزل تحت 120° عشان العدّة تتحسب`,
+    overlay:m => ({lines:[m.foot ? [[m.sh, m.hip, m.foot], m.b >= 160 ? COL.good : m.b >= 150 ? COL.warn : COL.bad] : [[m.sh, m.hip], '#9aa3ae'],
+      [[m.sh, m.el, m.wr], COL.acc]], dots:[m.sh, m.el, m.wr, m.hip], label:[m.el, rnd(m.e) + '°']}),
+    center:.72,
+    pose(k) {   // straight body from the ankles, hands under the shoulders
+      const leg = B.thigh + B.shin, Lb = leg + B.torso, arm = B.upper + B.fore;
+      const A = {x:0, y:.13}, wy = .05;
+      const top = wy + .993 * arm, bot = wy + .5 * arm, sy = top + (bot - top) * k;
+      const th = Math.asin((sy - A.y) / Lb), thTop = Math.asin((top - A.y) / Lb);
+      const S = {x:A.x + Lb * Math.cos(th), y:sy}, W = {x:A.x + Lb * Math.cos(thTop), y:wy};
+      const H = lerp(A, S, leg / Lb);
+      return {sh:S, el:ik(S, W, B.upper, B.fore), wr:W, hand:{x:W.x + .09, y:.02},
+        hip:H, kn:lerp(A, H, B.shin / leg), an:A, toe:{x:A.x + .035, y:.015}, nod:.12};
+    }
+  },
+
+  situp: {
+    name:'البطن', period:2.8,
+    crit:[['range','الطلوع لفوق',.4], ['back','النزول للآخر',.2], ['knees','ثني الركبة',.2], ['tempo','الإيقاع',.2]],
+    rules:['الطلوع، جذعك يرتفع ٦٠ درجة عن الأرض: ٤٠٪', 'النزول، ضهرك يرجع للأرض: ٢٠٪', 'الركبة مثنية أقل من ١١٠ درجة: ٢٠٪', 'الإيقاع، العدّة ما تقلش عن ثانية: ٢٠٪', 'لو جذعك ما طلعش ٣٥ درجة العدّة ما بتتحسبش.'],
+    tips:['نام على ضهرك، والموبايل على الأرض من <b>جنبك</b> على بعد مترين تقريبًا.', 'الموبايل بالعرض، وجسمك كله من راسك لرجلك جوه الكادر.', 'ركبك مثنية ورجلك ثابتة على الأرض.'],
+    msg:{range:'اطلع لفوق أكتر', back:'انزل لحد ما ضهرك يلمس الأرض', knees:'اثني ركبك، ورجلك على الأرض',
+      tempo:'على مهلك، ما تشدّش نفسك بسرعة', partial:'اطلع أكتر، العدّة دي ما اتحسبتش',
+      noPose:'نام على ضهرك، والكاميرا من جنبك', ready:'نام على ضهرك عشان نبدأ', inPose:'نايم على ضهرك',
+      noRep:'شافك نايم على ضهرك، بس ما لقاش عدّة كاملة: اطلع بجذعك أكتر من 35 درجة وانزل للأرض.',
+      intro:'ركبك مثنية ورجلك على الأرض، اطلع بجذعك لفوق وانزل لحد ما ضهرك يلمس الأرض'},
+    smooth:['lift', 'knee'],
+    measure(lm) {
+      const S = sideOf(lm, ['sh','hip','kn','an']), P = k => lm[S[k]];
+      const sh = P('sh'), hip = P('hip'), kn = P('kn'), an = seen(P('an')) ? P('an') : null;
+      if (![sh, hip, kn].every(seen)) return {err:'noBody', miss:missing({sh, hip, kn})};
+      const sign = hip.x >= kn.x ? 1 : -1;          // the head is on the side away from the knees
+      const lift = Math.atan2(hip.y - sh.y, (sh.x - hip.x) * sign) * 180 / Math.PI;
+      const thigh = Math.hypot(hip.x - kn.x, hip.y - kn.y);
+      // standing puts the hip about two thighs above the ankle; on the floor it is far less, even with a noisy hip
+      const lying = !an || Math.abs(hip.y - an.y) < 1.4 * thigh;
+      return {lift, knee:an ? ang(hip, kn, an) : null, err:(!lying || lift < -30 || lift > 130) ? 'noPose' : null, sh, hip, kn, an};
+    },
+    live:m => `torso ${rnd(m.lift)}°` + (m.knee != null ? `  ·  knee ${rnd(m.knee)}°` : ''),
+    // lying flat reads 0-25° depending on the camera angle and where the shoulder is found
+    atRest:m => m.lift < 25, leaving:m => m.lift > 32,
+    newRep:m => ({maxLift:m.lift, knees:m.knee != null ? [m.knee] : [], minFin:99, finN:0}),
+    // knee bend is the median over the rep: a few misread frames must not report straight legs
+    acc(r, m) { r.maxLift = Math.max(r.maxLift, m.lift); if (m.knee != null) r.knees.push(m.knee); r.maxKnee = median(r.knees); },
+    accFin(r, m) { r.minFin = Math.min(r.minFin, m.lift); r.finN++; },
+    liveCue:m => m.knee != null && m.knee > 140 ? 'knees' : null,
+    judge(r, dur) {
+      if (r.maxLift < 35) return null;
+      // the way back down is judged only when it was seen: under 3 readings (the next rep began, or the
+      // frames were misreads) it is unknown, not a mistake
+      return {s:{range:clamp01((r.maxLift - 35) / 25) * 100, back:r.finN < 3 ? null : clamp01((25 - r.minFin) / 10) * 100,
+        knees:r.maxKnee == null ? null : clamp01((140 - r.maxKnee) / 30) * 100, tempo:clamp01((dur - .6) / .6) * 100}};
+    },
+    explain(r, s, dur) {
+      const out = [], add = (crit, text) => { const v = s[crit]; if (v != null && v < 85) out.push({crit, sev:v < 70 ? 'bad' : 'minor', text}); };
+      add('range', `جذعك طلع ${rnd(r.maxLift)}° بس (والمطلوب 60° عن الأرض)`);
+      add('back', `ما رجعتش بضهرك للأرض (وقفت عند ${rnd(r.minFin)}°)`);
+      add('knees', `رجلك كانت مفرودة (ركبتك ${rnd(r.maxKnee ?? 0)}°، والمطلوب أقل من 110°)`);
+      add('tempo', `العدّة كانت سريعة (${dur.toFixed(1)} ثانية، والمطلوب ثانية وربع أو أكتر)`);
+      return out;
+    },
+    partialText:r => `جذعك طلع ${rnd(r.maxLift)}° بس، ولازم يعدّي 35° عشان العدّة تتحسب`,
+    overlay(m) {
+      const lines = [[[m.sh, m.hip], m.lift >= 60 ? COL.good : COL.acc]];
+      lines.push(m.an ? [[m.hip, m.kn, m.an], m.knee <= 110 ? COL.good : m.knee <= 140 ? COL.warn : COL.bad] : [[m.hip, m.kn], COL.warn]);
+      return {lines, dots:[m.sh, m.hip, m.kn], label:[m.hip, rnd(m.lift) + '°']};
+    },
+    center:-.1,
+    pose(k) {   // on the back, knees bent, feet flat; the torso hinges at the hips
+      const H = {x:0, y:.1}, a = 50 * Math.PI / 180;
+      const K = {x:H.x - B.thigh * Math.cos(a), y:H.y + B.thigh * Math.sin(a)};
+      const dy = K.y - B.ankle, A = {x:K.x - Math.sqrt(Math.max(0, B.shin ** 2 - dy * dy)), y:B.ankle};
+      const phi = 72 * k * Math.PI / 180;
+      const S = {x:H.x + B.torso * Math.cos(phi), y:H.y + B.torso * Math.sin(phi)};
+      // arms rest along the body when lying and reach for the knees on the way up
+      const toH = {x:H.x - S.x, y:H.y - S.y}, toK = {x:K.x - S.x, y:K.y - S.y};
+      const nh = Math.hypot(toH.x, toH.y), nk = Math.hypot(toK.x, toK.y), t = Math.min(1, k * 1.4);
+      let ux = (toH.x / nh) * (1 - t) + (toK.x / nk) * t, uy = (toH.y / nh) * (1 - t) + (toK.y / nk) * t;
+      const ul = Math.hypot(ux, uy); ux /= ul; uy /= ul;
+      const at = d => ({x:S.x + d * ux, y:S.y + d * uy});
+      return {sh:S, el:at(B.upper), wr:at(B.upper + B.fore), hand:at(B.upper + B.fore + .09),
+        hip:H, kn:K, an:A, toe:{x:A.x - .11, y:.01}, nod:.35 * k};
+    }
+  }
+};
+let ex = EX.pushup;
+
+function toLm(j) {   // pose -> MediaPipe-style landmarks (image coords, y down), both sides, for the self-test
+  const lm = [], put = (ids, p) => ids.forEach(id => lm[id] = {x:p.x * 500, y:(2 - p.y) * 500, visibility:1});
+  put([11, 12], j.sh); put([13, 14], j.el); put([15, 16], j.wr); put([23, 24], j.hip); put([25, 26], j.kn); put([27, 28], j.an);
+  return lm;
+}
+// one demo rep: hold at the start, ease down, hold, ease back
+function repCurve(ph) {
+  const e = t => t < .5 ? 2*t*t : 1 - (-2*t + 2) ** 2 / 2;
+  if (ph < .08) return 0; if (ph < .5) return e((ph - .08) / .42);
+  if (ph < .58) return 1; if (ph < .95) return 1 - e((ph - .58) / .37); return 0;
+}
+
+/* ================= feedback: voice + beep ================= */
+let voiceOn = true, lastSpoke = 0, actx = null, arVoice = null;
+const pickVoice = () => { arVoice = speechSynthesis.getVoices().find(v => v.lang.toLowerCase().startsWith('ar')) || null; };
+if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+function beep(good) {
+  if (!voiceOn) return;
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.frequency.value = good ? 880 : 300; o.type = good ? 'sine' : 'square';
+    g.gain.setValueAtTime(.18, actx.currentTime); g.gain.exponentialRampToValueAtTime(.001, actx.currentTime + .25);
+    o.connect(g).connect(actx.destination); o.start(); o.stop(actx.currentTime + .26);
+  } catch (e) {}
+}
+function say(text, force) {
+  if (!voiceOn || !arVoice) return;          // no Arabic voice on this device: beeps carry it
+  const now = performance.now();
+  if (!force && now - lastSpoke < 1800) return;
+  lastSpoke = now;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.voice = arVoice; u.lang = arVoice.lang; u.rate = 1.05;
+  speechSynthesis.speak(u);
+}
+function unlockAudio() {   // iOS needs a user gesture before speech/sound
+  if ('speechSynthesis' in window && !arVoice) pickVoice();
+  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch (e) {}
+  if (arVoice) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); }
+}
+
+/* ================= the rep engine: (landmarks, time) -> state ================= */
+let coach;
+function resetCoach() {
+  coach = {state:'wait', reps:[], partials:0, log:[], sm:{}, rep:null, cueAt:-9, lost:0, live:null, m:null};
+  renderSummary();
+}
+function analyze(lm, t) {
+  const c = coach, m = ex.measure(lm);
+  // A rep survives a short glitch (blur, a misplaced hip): only ~0.8s without a usable body ends it.
+  if (m.err === 'noBody') {
+    c.lostSince ??= t; c.live = null;
+    // before a rep, say at once what is missing; mid-rep, wait out a short glitch first
+    if (c.state === 'wait' || t - c.lostSince > .8) {
+      if (c.state !== 'wait') { c.sm = {}; c.win = {}; c.live = null; c.m = null; abort(); }
+      setMsg(!lm.length ? 'مش شايف حد في الكادر. ابعد الموبايل شوية وخلي الجسم كله يبان'
+        : m.miss?.length ? `مش شايف ${m.miss.join(' و')} كويس. ظبّط الكاميرا عشان يبان` : 'خلي جسمك كله يبان في الكادر', 'bad');
+    }
+    return null;
+  }
+  c.lostSince = null;
+  // light smoothing with a fixed time constant, so 15 fps and 60 fps lag the same
+  const dt = c.lastT == null ? 1 : Math.max(.005, Math.min(.5, t - c.lastT)), a = 1 - Math.exp(-dt / .045);
+  c.lastT = t;
+  c.win ??= {};
+  // a frame out of the exercise pose is a misread (a hip on the floor, a flipped torso): it shows live
+  // but never enters the filter, or one garbage value holds the reading up and merges two reps
+  if (m.err !== 'noPose') for (const k of ex.smooth) {
+    if (m[k] == null) { c.sm[k] = null; c.win[k] = []; continue; }
+    // median of the last 3 readings first: one wild frame (a misplaced joint) cannot start or end a rep
+    const w = c.win[k] = [...(c.win[k] || []), m[k]].slice(-3);
+    const med = w.length < 3 ? m[k] : [...w].sort((x, y) => x - y)[1];
+    c.sm[k] = c.sm[k] == null ? med : c.sm[k] + a * (med - c.sm[k]);
+    m[k] = c.sm[k];
+  }
+  c.m = m; c.live = ex.live(m);
+  if (m.err === 'noPose') {
+    c.offSince ??= t;
+    if (t - c.offSince > .8 || c.state === 'wait') { abort(); setMsg(ex.msg.noPose, ''); }
+    return m;
+  }
+  c.offSince = null;
+  switch (c.state) {
+    case 'wait':
+      if (ex.atRest(m)) { c.state = 'rest'; setMsg('جاهز، ابدأ', 'acc'); say('جاهز، ابدأ', true); }
+      else setMsg(ex.msg.ready, '');
+      break;
+    case 'rest':
+      if (ex.leaving(m)) startRep(t, m);
+      break;
+    case 'move': {
+      ex.acc(c.rep, m);
+      const cue = ex.liveCue(m);
+      if (cue && t - c.cueAt > 2.5) { c.cueAt = t; setMsg(ex.msg[cue], 'bad'); say(ex.msg[cue]); }
+      if (ex.atRest(m)) { c.rep.t1 = t; c.state = 'fin'; ex.accFin(c.rep, m); }
+      break;
+    }
+    case 'fin':    // keep watching ~0.45s after the rep to judge the finish (lockout / back down)
+      ex.accFin(c.rep, m);
+      if (ex.leaving(m) || t - c.rep.t1 > .45) {
+        finish(c.rep); c.rep = null; c.state = 'rest';
+        if (ex.leaving(m)) startRep(t, m);
+      }
+      break;
+  }
+  return m;
+}
+function startRep(t, m) { coach.rep = {t0:t, ...ex.newRep(m)}; coach.state = 'move'; }
+function abort() {
+  if (coach.state === 'fin' && coach.rep) finish(coach.rep);   // the rep was already complete: keep it
+  if (coach.state !== 'wait') { coach.state = 'wait'; coach.rep = null; }
+}
+
+function finish(r) {
+  // nobody does a push-up or a sit-up in under half a second: that is a misread blip, not a rep
+  if (r.t1 - r.t0 < .5) return;
+  const c = coach, j = ex.judge(r, r.t1 - r.t0);
+  if (!j) {
+    c.partials++; c.log.push({partial:ex.partialText(r)});
+    setMsg(ex.msg.partial, 'bad'); say(ex.msg.partial.split('،')[0], true); beep(false); renderSummary(); return;
+  }
+  let tot = 0, wt = 0;
+  for (const [k, , w] of ex.crit) if (j.s[k] != null) { tot += j.s[k] * w; wt += w; }
+  const score = rnd(tot / wt);
+  const worst = ex.crit.find(([k]) => j.s[k] != null && j.s[k] < 70);   // crit is in priority order
+  const key = worst ? (j.keys?.[worst[0]] || worst[0]) : null;
+  const n = c.reps.length + 1, dur = r.t1 - r.t0;
+  const notes = ex.explain(r, j.s, dur);   // every criterion under 85%, with the measured number and the target
+  c.reps.push({n, score, s:j.s, key, notes, t0:r.t0, t1:r.t1, minE:r.minE, minB:r.minB});
+  c.log.push({n, score, notes});
+  setMsg(`${n} · ${pc(score)} · ${key ? ex.msg[key] : (score >= 90 ? 'ممتازة' : 'كويسة')}`, key ? 'bad' : 'good');
+  say(key ? `${n}، ${ex.msg[key]}` : String(n), true);
+  beep(!key);
+  renderSummary();
+}
+
+/* ================= UI ================= */
+let msgNow = '';
+function setMsg(text, tone) {
+  if (text + tone === msgNow) return;
+  msgNow = text + tone;
+  const el = $('#cue'); el.textContent = text; el.dataset.tone = tone;
+}
+const colorFor = v => v >= 85 ? COL.good : v >= 60 ? COL.warn : COL.bad;
+function renderSummary() {
+  const reps = coach.reps, n = reps.length;
+  $('#reps').textContent = n;
+  $('#last').textContent = n ? reps[n - 1].score + '%' : '--';
+  const avg = n ? rnd(reps.reduce((t, r) => t + r.score, 0) / n) : null;
+  $('#avg').textContent = avg == null ? '--' : avg + '%';
+  $('#avg').style.color = avg == null ? '' : colorFor(avg);
+  $('#avgNote').textContent = n
+    ? `متوسط ${n} عدّة` + (coach.partials ? ` · ${coach.partials} ما اتحسبتش` : '')
+    : (coach.partials ? `${coach.partials} عدّة ما اتحسبتش` : 'لسه ما فيش عدّات');
+  $('#bars').innerHTML = ex.crit.map(([k, label]) => {
+    const vals = reps.map(r => r.s[k]).filter(v => v != null);
+    const v = vals.length ? rnd(vals.reduce((a, b) => a + b, 0) / vals.length) : null;
+    return `<div class="bar"><div><span>${label}</span><span>${v == null ? '--' : v + '%'}</span></div><i><b style="width:${v ?? 0}%;background:${colorFor(v ?? 0)}"></b></i></div>`;
+  }).join('');
+  $('#chips').innerHTML = n
+    ? reps.slice(-24).map(r => `<span class="chip" style="background:${colorFor(r.score)}" title="${r.key ? ex.msg[r.key] : 'ممتازة'}">${r.n} · ${pc(r.score)}</span>`).join('')
+    : '<span class="empty">كل عدّة هتظهر هنا بنسبتها.</span>';
+  renderNotes();
+}
+const esc = s => String(s).replace(/[&<>"']/g, ch => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[ch]));
+function notesReport() {   // the written mistakes report: a summary, what went well, then rep by rep
+  const reps = coach.reps, log = coach.log;
+  if (!log.length) return null;
+  const counts = {};
+  for (const r of reps) for (const nt of r.notes) counts[nt.crit] = (counts[nt.crit] || 0) + 1;
+  const top = ex.crit.map(([k, label]) => [k, label, counts[k] || 0]).filter(x => x[2]).sort((a, b) => b[2] - a[2])[0];
+  const good = ex.crit.filter(([k]) => {   // the item to work on is never also listed as good
+    if (top && k === top[0]) return false;
+    const v = reps.map(r => r.s[k]).filter(x => x != null);
+    return v.length && v.reduce((a, b) => a + b, 0) / v.length >= 85;
+  }).map(([, label]) => label);
+  const lines = log.map(e => e.partial ? {head:'عدّة ما اتحسبتش', items:[{sev:'bad', text:e.partial}]}
+    : {head:`العدّة ${e.n} · ${pc(e.score)}`, items:e.notes.length ? e.notes : [{sev:'ok', text:'ممتازة، مفيش ملاحظات'}]});
+  return {top, good, lines, n:reps.length};
+}
+function renderNotes() {
+  const rep = notesReport(), box = $('#notes');
+  $('#btnCopy').hidden = !rep;
+  if (!rep) { box.innerHTML = '<span class="empty">بعد كل عدّة هيتكتب هنا لو فيها غلط: إيه اللي حصل بالرقم، وإيه المطلوب.</span>'; return; }
+  let h = '';
+  if (rep.top) h += `<p class="top">أهم حاجة تشتغل عليها: <b>${esc(rep.top[1])}</b> (في ${rep.top[2]} من ${rep.n} عدّة)</p>`;
+  else if (rep.n) h += '<p class="top">مفيش أخطاء في العدّات اللي اتحسبت.</p>';
+  if (rep.good.length) h += `<p class="okline">كويس: ${rep.good.map(esc).join('، ')}</p>`;
+  h += '<ol class="log">' + rep.lines.slice(-30).map(l => `<li><b>${esc(l.head)}</b><ul>${l.items.map(i => `<li class="sev-${i.sev}">${esc(i.text)}</li>`).join('')}</ul></li>`).join('') + '</ol>';
+  box.innerHTML = h;
+}
+function reportText() {
+  const rep = notesReport(); if (!rep) return '';
+  const avg = rep.n ? rnd(coach.reps.reduce((t, r) => t + r.score, 0) / rep.n) : 0;
+  let s = `فورمة · ${ex.name}\n${rep.n} عدّة، متوسط ${pc(avg)}` + (coach.partials ? `، و${coach.partials} ما اتحسبتش` : '') + '\n';
+  if (rep.top) s += `أهم حاجة تشتغل عليها: ${rep.top[1]} (في ${rep.top[2]} من ${rep.n})\n`;
+  if (rep.good.length) s += `كويس: ${rep.good.join('، ')}\n`;
+  for (const l of rep.lines) s += `\n${l.head}\n` + l.items.map(i => `- ${i.text}`).join('\n');
+  return s;
+}
+function setStatus(t, err) { const s = $('#status'); s.textContent = t; s.classList.toggle('err', !!err); }
+
+/* ================= camera overlay (2D) ================= */
+function drawOverlay(m) {
+  const W = cv.width, lw = Math.max(3, W / 240), o = ex.overlay(m);
+  const at = p => [mirror ? W - p.x : p.x, p.y];
+  for (const [pts, color] of o.lines) {
+    ctx.beginPath(); pts.forEach((p, i) => { const [x, y] = at(p); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+    ctx.strokeStyle = color; ctx.lineWidth = lw * 1.6; ctx.lineCap = ctx.lineJoin = 'round'; ctx.stroke();
+  }
+  for (const p of o.dots) { const [x, y] = at(p); ctx.beginPath(); ctx.arc(x, y, lw * 1.6, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); }
+  const [x, y] = at(o.label[0]), txt = o.label[1];
+  ctx.font = `600 ${rnd(lw * 5)}px 'Readex Pro', sans-serif`;
+  const w = ctx.measureText(txt).width + lw * 4, h = lw * 7.5;
+  ctx.fillStyle = 'rgba(0,0,0,.65)'; ctx.fillRect(x - w / 2, y - h * 1.7, w, h);
+  ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x, y - h * 1.2);
+}
+
+/* ================= 3D avatar: a rigged human body driven by the exercise poses ================= */
+const BODY_URL = 'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r160/examples/models/gltf/Xbot.glb';
+const av = {ready:false, playing:false, t0:0, reps:3, yaw:.5, dragging:false};
+async function initAvatar() {
+  let THREE, GLTFLoader;
+  try {
+    THREE = await import('three');
+    ({GLTFLoader} = await import('three/addons/loaders/GLTFLoader.js'));
+  } catch (e) { console.error(e); setStatus('الأفاتار ما اتحمّلش. اتأكد من النت.', true); return; }
+  const host = $('#av3d');
+  let renderer;
+  try { renderer = new THREE.WebGLRenderer({antialias:true}); } catch (e) { setStatus('الجهاز ده مش بيدعم رسم الأفاتار الـ3D.', true); return; }
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+  host.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x050403);
+  scene.fog = new THREE.Fog(0x050403, 5, 12);
+  const cam = new THREE.PerspectiveCamera(32, 16 / 9, .05, 50);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x1c2128, 1.2));
+  const sun = new THREE.DirectionalLight(0xffffff, 2.4);
+  sun.position.set(.8, 4, 2.6); sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048); sun.shadow.radius = 5; sun.shadow.bias = -.0003; sun.shadow.normalBias = .02;
+  Object.assign(sun.shadow.camera, {left:-2.5, right:2.5, top:2.5, bottom:-2.5, near:.5, far:10});
+  scene.add(sun, sun.target);
+  const rim = new THREE.DirectionalLight(0xffd79a, 1.1); rim.position.set(-3, 2.2, -2.5); scene.add(rim);
+
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshStandardMaterial({color:0x0d0b08, roughness:1}));
+  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+  const mat = new THREE.Mesh(new THREE.BoxGeometry(2.1, .01, .75), new THREE.MeshStandardMaterial({color:0x3b2f17, roughness:.85}));
+  mat.position.y = .005; mat.receiveShadow = true; scene.add(mat);
+
+  setStatus('بنحمّل الأفاتار…');
+  let gltf;
+  try { gltf = await new GLTFLoader().loadAsync(BODY_URL); }
+  catch (e) { console.error(e); setStatus('الأفاتار ما اتحمّلش. اتأكد من النت.', true); return; }
+  setStatus('');
+  const model = gltf.scene, rig = new THREE.Group();
+  rig.add(model); scene.add(rig);
+  const white = new THREE.MeshStandardMaterial({color:0xf5f5f3, roughness:.42});
+  const seams = new THREE.MeshStandardMaterial({color:0xd6d9de, roughness:.5});
+  const bone = {};
+  model.traverse(o => {
+    if (o.isMesh) { o.material = /Joints/.test(o.name) ? seams : white; o.castShadow = o.receiveShadow = true; o.frustumCulled = false; }
+    if (o.isBone) bone[o.name.replace('mixamorig', '')] = o;
+  });
+  const bind = new Map(Object.values(bone).map(b => [b, b.quaternion.clone()]));
+  const childDir = n => bone[n].children.find(c => c.isBone).position.clone().normalize();
+  const DIR = {}; for (const s of ['Left', 'Right']) for (const p of ['Arm', 'ForeArm', 'Hand', 'UpLeg', 'Leg', 'Foot']) DIR[s + p] = childDir(s + p);
+  DIR.Neck = childDir('Neck');
+
+  const wpos = o => new THREE.Vector3().setFromMatrixPosition(o.matrixWorld);
+  const mid = (a, b) => wpos(bone[a]).add(wpos(bone[b])).multiplyScalar(.5);
+  // the model's own torso frame in its bind pose: spine axis and forward (it faces +Z)
+  model.updateMatrixWorld(true);
+  const X0 = new THREE.Vector3(1, 0, 0);
+  const spine0 = mid('LeftArm', 'RightArm').sub(mid('LeftUpLeg', 'RightUpLeg')).normalize();
+  const fwd0 = new THREE.Vector3().crossVectors(X0, spine0).normalize();
+  const qBindInv = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X0, spine0, fwd0)).invert();
+
+  const _q = new THREE.Quaternion(), _pq = new THREE.Quaternion(), _d = new THREE.Vector3(), _c = new THREE.Vector3();
+  function aim(name, target) {   // turn one bone so it points at a world-space target, keeping its parent
+    const b = bone[name];
+    b.updateWorldMatrix(true, false);
+    _d.copy(target).sub(wpos(b)).normalize();
+    b.getWorldQuaternion(_q);
+    _c.copy(DIR[name]).applyQuaternion(_q).normalize();
+    const nw = new THREE.Quaternion().setFromUnitVectors(_c, _d).multiply(_q);
+    b.parent.getWorldQuaternion(_pq);
+    b.quaternion.copy(_pq.invert().multiply(nw));
+    b.updateWorldMatrix(false, true);
+  }
+  const V = (p, z) => new THREE.Vector3(p.x, p.y, z);
+
+  function pose(j, face) {
+    for (const [b, q] of bind) b.quaternion.copy(q);
+    // torso: spine along hip->shoulder, chest facing the floor (push-up) or the ceiling (sit-up)
+    const d = new THREE.Vector3(j.sh.x - j.hip.x, j.sh.y - j.hip.y, 0).normalize();
+    const f = new THREE.Vector3(-d.y * face, d.x * face, 0);
+    const x = new THREE.Vector3().crossVectors(d, f);
+    const qT = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, d, f));
+    rig.quaternion.copy(qT.multiply(qBindInv)); rig.position.set(0, 0, 0);
+    rig.updateMatrixWorld(true);
+    rig.position.add(V(j.hip, 0).sub(mid('LeftUpLeg', 'RightUpLeg')));
+    rig.updateMatrixWorld(true);
+    // limbs stay in their own side plane (each bone keeps its z)
+    for (const s of ['Left', 'Right']) {
+      const z = n => wpos(bone[s + n]).z;
+      aim(s + 'Arm', V(j.el, z('Arm'))); aim(s + 'ForeArm', V(j.wr, z('ForeArm'))); aim(s + 'Hand', V(j.hand, z('Hand')));
+      aim(s + 'UpLeg', V(j.kn, z('UpLeg'))); aim(s + 'Leg', V(j.an, z('Leg'))); aim(s + 'Foot', V(j.toe, z('Foot')));
+    }
+    const n = wpos(bone.Neck), hd = d.clone().multiplyScalar(Math.cos(j.nod)).addScaledVector(f, Math.sin(j.nod));
+    aim('Neck', n.addScaledVector(hd, .2));
+  }
+
+  function resize() {
+    const w = host.clientWidth, h = host.clientHeight;
+    if (!w || !h) return;
+    renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();
+  }
+  const ro = new ResizeObserver(resize); ro.observe(host); resize();
+
+  // drag to orbit
+  const cvs = renderer.domElement; let lastX = 0;
+  cvs.addEventListener('pointerdown', e => { av.dragging = true; lastX = e.clientX; cvs.setPointerCapture(e.pointerId); });
+  cvs.addEventListener('pointermove', e => { if (!av.dragging) return; av.yaw = Math.max(-1.5, Math.min(1.5, av.yaw - (e.clientX - lastX) * .008)); lastX = e.clientX; });
+  cvs.addEventListener('pointerup', () => { av.dragging = false; });
+
+  av.render = now => {
+    let k = 0;
+    if (av.playing) {
+      const el = (now - av.t0) / 1000, per = ex.period;
+      if (el >= per * av.reps) stopDemo();
+      else k = repCurve((el % per) / per);
+    }
+    pose(ex.pose(k), ex === EX.pushup ? -1 : 1);
+    const tx = ex.center, sit = ex === EX.situp, r = sit ? 3.2 : 2.9, ty = sit ? .45 : .32;   // sitting up is taller
+    mat.position.x = tx; sun.position.x = tx + .8; sun.target.position.set(tx, 0, 0);
+    cam.position.set(tx + r * Math.sin(av.yaw), 1.15, r * Math.cos(av.yaw));
+    cam.lookAt(tx, ty, 0);
+    renderer.render(scene, cam);
+  };
+  av.ready = true;
+}
+
+function startDemo() { av.playing = true; av.t0 = performance.now(); $('#btnDemo').setAttribute('aria-pressed', 'true'); $('#btnDemo span').textContent = 'وقّف العرض'; }
+function stopDemo() { av.playing = false; $('#btnDemo').setAttribute('aria-pressed', 'false'); $('#btnDemo span').textContent = 'اتفرج على الحركة'; }
+
+/* ================= media + main loop ================= */
+let mode = 'avatar', landmarker = null, loading = null, stream = null, facing = 'environment', mirror = false;   // the back camera: usually someone else films, or the phone stands on the floor
+let lastVT = -1, ts = 0, objUrl = null;
+
+// The page starts loading the model quietly on open, so the camera is ready on the first tap.
+// Once someone is waiting for it (a tap), its progress and errors show.
+let modelWanted = false;
+function ensureModel(quiet) {
+  if (landmarker) return Promise.resolve(landmarker);
+  if (!quiet) { modelWanted = true; setStatus('بنحمّل موديل تتبع الجسم (حوالي ٩ ميجا، أول مرة بس)…'); }
+  if (loading) return loading;
+  const say = (text, bad) => { if (modelWanted) setStatus(text, bad); };
+  const fromCdn = async base => {
+    const {PoseLandmarker, FilesetResolver} = await import(base + '/vision_bundle.mjs');
+    const fs = await FilesetResolver.forVisionTasks(base + '/wasm');
+    // two runners on one model: VIDEO tracks frame to frame (fast, for the live camera);
+    // IMAGE detects every frame from scratch (slower, never stuck on a wrong pose after a fast move)
+    const one = (delegate, runningMode) => PoseLandmarker.createFromOptions(fs, {
+      baseOptions:{modelAssetPath:MODEL, delegate}, runningMode, numPoses:1,
+      minPoseDetectionConfidence:.5, minPosePresenceConfidence:.5, minTrackingConfidence:.5
+    });
+    const make = async delegate => ({video:await one(delegate, 'VIDEO'), image:await one(delegate, 'IMAGE')});
+    try { const l = await make('GPU'); makeCpu = () => make('CPU'); return l; }
+    catch (e) { console.warn('GPU delegate failed, using CPU', e); return make('CPU'); }
+  };
+  loading = (async () => {
+    let lastErr;
+    for (const base of [...VISION, VISION[0]]) {   // each CDN, then the first one once more
+      try { landmarker = await fromCdn(base); say(''); return landmarker; }
+      catch (e) { lastErr = e; console.warn('pose model failed from', base, e); say('بنحاول نحمّل الموديل من مصدر تاني…'); }
+    }
+    throw lastErr;
+  })();
+  loading.catch(e => { loading = null; say('الموديل ما اتحمّلش. اتأكد من النت وجرّب تاني.', true); console.error(e); });
+  return loading;
+}
+function stopMedia() {
+  fileJob++;   // cancels a video analysis in progress
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  video.pause(); video.srcObject = null; video.removeAttribute('src'); video.load();
+  if (objUrl) { URL.revokeObjectURL(objUrl); objUrl = null; }
+}
+// The camera and an uploaded video fill the whole screen ("live"); closing it keeps the results on the page.
+function setMode(m) {
+  const wasLive = mode !== 'avatar';
+  mode = m; lastVT = -1; rot = 0; badSince = null; lastProbe = -9;
+  const live = m !== 'avatar';
+  document.body.classList.toggle('live', live);
+  stage.classList.toggle('avatar', !live); stage.classList.toggle('live', live);
+  video.classList.toggle('mirror', m === 'cam' && mirror);
+  $('#btnFlip').hidden = m !== 'cam'; $('#btnDemo').disabled = live;
+  $('#rotate').classList.toggle('show', live);
+  stopDemo();
+  placeVideo();
+  if (live) {
+    resetCoach();
+    if (history.state?.v !== 'live') history.pushState({v:'live'}, '');   // the phone's back button closes it
+  } else {
+    setMsg(ex.msg.intro, '');
+    if (wasLive) {
+      leaveFull();
+      if (coach.reps.length || coach.partials) $('#results').scrollIntoView({block:'start', behavior:'smooth'});
+    }
+  }
+}
+function goFull() {   // real full screen where the phone allows it (Android), turned landscape for a side view
+  const el = document.documentElement;
+  if (document.fullscreenElement || !el.requestFullscreen) return;
+  el.requestFullscreen({navigationUI:'hide'}).then(() => screen.orientation?.lock?.('landscape')).catch(() => {});
+}
+function leaveFull() {
+  try { screen.orientation?.unlock?.(); } catch (e) {}
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+}
+function closeLive() { stopMedia(); setMode('avatar'); setStatus(''); }
+function setView(v) {
+  document.body.dataset.view = v;
+  scrollTo(0, 0);
+}
+function openEx(key) {
+  setEx(key); setView('ex');
+  history.pushState({v:'ex'}, '');
+}
+addEventListener('popstate', e => {
+  if (mode !== 'avatar') closeLive();
+  setView(e.state?.v === 'ex' || e.state?.v === 'live' ? 'ex' : 'home');
+});
+async function modelOrSay() {   // a model failure is not a camera failure: say which one it was
+  try { await ensureModel(); return true; }
+  catch (e) { setStatus('موديل تتبع الجسم ما اتحمّلش. اتأكد من النت، أو جرّب واي فاي تاني، ودوس تاني.', true); return false; }
+}
+async function wake() { try { await navigator.wakeLock?.request('screen'); } catch (e) {} }
+
+// Only the latest start (camera or file) may finish: a double tap or a switch mid-load cancels the older one.
+let startToken = 0;
+function busy(on) { $('#btnCam').disabled = on; $('#btnFlip').disabled = on || mode !== 'cam'; }
+const timeout = (p, ms, msg) => Promise.race([p, new Promise((_, bad) => setTimeout(() => bad(new Error(msg)), ms))]);
+
+async function startCam() {
+  unlockAudio();
+  if (!navigator.mediaDevices?.getUserMedia) { setStatus('الكاميرا محتاجة الصفحة تتفتح من رابط https.', true); return; }
+  const my = ++startToken; busy(true);
+  // the camera opens at once; the pose model (9 MB on first use) finishes loading while the picture shows
+  try {
+    stopMedia();
+    setStatus('بنفتح الكاميرا…');
+    let s;
+    try { s = await navigator.mediaDevices.getUserMedia({video:{facingMode:facing, width:{ideal:1280}, height:{ideal:720}}, audio:false}); }
+    catch (e) {   // some phones refuse the size or the camera choice: any camera beats none
+      if (e.name === 'NotAllowedError' || my !== startToken) throw e;
+      console.warn('camera constraints refused, trying any camera', e);
+      s = await navigator.mediaDevices.getUserMedia({video:true, audio:false});
+    }
+    if (my !== startToken) { s.getTracks().forEach(t => t.stop()); return; }
+    stream = s; video.srcObject = s;
+    await timeout(video.play(), 8000, 'صورة الكاميرا ما ظهرتش');
+    if (my !== startToken) return;
+    mirror = facing === 'user'; camEmptySince = lastCamT = null; camFps = 0;
+    $('#btnFlip').textContent = facing === 'user' ? 'حوّل للكاميرا الخلفية' : 'حوّل للكاميرا الأمامية';
+    setMode('cam'); wake(); setStatus('');
+    stage.scrollIntoView({block:'nearest', behavior:'smooth'});   // the picture, not the buttons, is what to look at now
+  } catch (e) {
+    if (my !== startToken) return;
+    console.error(e);
+    stopMedia(); if (mode === 'cam') setMode('avatar');
+    setStatus(e.name === 'NotAllowedError' ? 'محتاجين إذن الكاميرا. اسمح بيه من إعدادات المتصفح (القفل جنب اللينك).'
+      : e.name === 'NotReadableError' ? 'الكاميرا مشغولة في تطبيق تاني. اقفله وجرّب تاني.' : 'الكاميرا ما اشتغلتش: ' + e.message, true);
+    throw e;
+  } finally { if (my === startToken) busy(false); }
+  if (landmarker) return;
+  // the camera is on and the model still loading: say so, and analysis starts by itself when it is ready
+  setMsg('بنجهّز تتبع الجسم، ثواني…', '');
+  const slow = setTimeout(() => { if (!landmarker && mode === 'cam') setStatus('تحميل موديل تتبع الجسم واخد وقت (النت بطيء). هيشتغل لوحده أول ما يخلص.'); }, 15000);
+  const ok = await modelOrSay();
+  clearTimeout(slow);
+  if (ok && my === startToken && mode === 'cam') { setStatus(''); setMsg(ex.msg.ready, ''); }
+}
+
+// A recorded video is stepped through 12 frames a second (each frame drawn to a 2D snapshot first).
+// If the first snapshots come back black, as on phones that do not decode a paused seeked frame,
+// it switches to playing the video at half speed and reading frames as they show.
+let fileJob = 0, fileStats = null;
+const snap = document.createElement('canvas'), snapCtx = snap.getContext('2d', {willReadFrequently:true});
+async function startFile(file) {
+  const my = ++startToken; busy(true);
+  try {
+    if (!await modelOrSay() || my !== startToken) return;
+    stopMedia();
+    objUrl = URL.createObjectURL(file);
+    video.preload = 'auto'; video.muted = true; video.playsInline = true; mirror = false;
+    video.src = objUrl;
+    await timeout(new Promise((ok, bad) => { video.onloadedmetadata = ok; video.onerror = () => bad(new Error('صيغة الفيديو مش مدعومة على المتصفح ده')); }),
+      10000, 'الفيديو ما فتحش');
+    if (my !== startToken) return;
+    if (!isFinite(video.duration) || video.duration <= 0) throw new Error('مش عارفين مدة الفيديو، جرّب فيديو MP4');
+    setMode('file'); wake();
+    analyzeFile();
+  } catch (e) { if (my === startToken) { console.error(e); setStatus('الفيديو ده ما اشتغلش: ' + e.message, true); } }
+  finally { if (my === startToken) busy(false); }
+}
+function snapIsBlank() {
+  const d = snapCtx.getImageData(0, 0, snap.width, snap.height).data;
+  let sum = 0, n = 0;
+  for (let i = 0; i < d.length; i += 4 * 997) { sum += d[i] + d[i + 1] + d[i + 2]; n++; }
+  return sum / (n * 3) < 4;
+}
+async function detectFile(t) {   // one frame; waits out a CPU rebuild once if the GPU failed
+  let r = detectAndDraw(t, true);
+  if (r === 'retry') { await cpuRebuild?.catch(() => {}); r = detectAndDraw(t, true); }
+  return r;
+}
+async function analyzeFile() {
+  const job = ++fileJob, dur = video.duration;
+  resetCoach();
+  fileStats = {frames:0, body:0, pose:0, blank:0};
+  const progress = t => setStatus(`بنحلل الفيديو… ${rnd(Math.min(1, t / dur) * 100)}%`);
+  video.pause();
+  let usePlay = false;
+  for (let t = .001; t < dur; t += 1 / 12) {
+    if (job !== fileJob || mode !== 'file') return;
+    video.currentTime = t;
+    // a seek that never reports back (decoder stall) must not freeze the analysis
+    await timeout(new Promise(r => video.addEventListener('seeked', r, {once:true})), 1500, 'seek').catch(() => {});
+    if (job !== fileJob) return;
+    if (await detectFile(t) === false) return;
+    if (fileStats.frames <= 6 && snapIsBlank()) fileStats.blank++;
+    if (fileStats.frames === 6 && fileStats.blank >= 5) { usePlay = true; break; }
+    progress(t);
+  }
+  if (usePlay) {
+    resetCoach(); fileStats = {frames:0, body:0, pose:0, blank:0};
+    video.currentTime = 0; video.playbackRate = .5;
+    let last = -1;
+    const ended = new Promise(r => video.addEventListener('ended', r, {once:true}));
+    const step = async () => {
+      if (job !== fileJob || mode !== 'file' || video.ended) return;
+      if (video.currentTime !== last) { last = video.currentTime; if (await detectFile(last) === false) return; progress(last); }
+      setTimeout(step, 30);
+    };
+    try { await video.play(); } catch (e) { setStatus('المتصفح ما رضيش يشغّل الفيديو: ' + e.message, true); return; }
+    step();
+    await timeout(ended, (dur / .5 + 10) * 1000, 'play').catch(() => {});
+  }
+  if (job !== fileJob || mode !== 'file') return;
+  if (coach.state === 'fin' && coach.rep) { finish(coach.rep); coach.rep = null; coach.state = 'rest'; }   // the clip ended right after the last rep
+  fileDone();
+}
+function fileDone() {
+  const n = coach.reps.length, avg = n ? rnd(coach.reps.reduce((t, r) => t + r.score, 0) / n) : 0;
+  const s = fileStats, pct = v => s.frames ? rnd(v / s.frames * 100) : 0;
+  let why = '';
+  if (!n) {
+    if (s.frames < 10) why = `المتصفح ما طلّعش غير ${s.frames} فريم من الفيديو. جرّب متصفح Chrome.`;
+    else if (pct(s.body) < 30) why = `الموديل لقى جسمك في ${pct(s.body)}٪ بس من الفريمات. محتاج نور أكتر، وكتفك وإيدك ووسطك يبانوا.`;
+    else if (pct(s.pose) < 30) why = `شافك في ${pct(s.body)}٪ من الفريمات، بس ${ex.msg.inPose} في ${pct(s.pose)}٪ بس. صوّر من الجنب والموبايل بالعرض.`;
+    else why = ex.msg.noRep;
+  }
+  setStatus(n ? `خلصنا: ${n} عدّة، متوسط أداءك ${pc(avg)}. (${s.frames} فريم، جسمك باين في ${pct(s.body)}٪)` : `خلصنا، بس ما لقيناش عدّات. ${why}`);
+  setMsg(n ? `متوسط أداءك ${pc(avg)}` : 'ما لقيناش عدّات', n ? (avg >= 85 ? 'good' : 'bad') : '');
+}
+
+let triedCpu = false, cpuRebuild = null, makeCpu = null;
+/* A phone turned sideways with auto-rotate locked sends the camera picture sideways: the trainee lies
+   head-down across a portrait frame, and the model reads a sideways body badly. `rot` is the clockwise
+   turn that makes the picture upright; the model, the analysis and the overlay all work upright. */
+let rot = 0, badSince = null, lastProbe = -9, grav = null;
+addEventListener('devicemotion', e => { const g = e.accelerationIncludingGravity; if (g && g.x != null) grav = {x:g.x, y:g.y}; });
+const SNAP_MAX = 640;   // the model looks at 256 px anyway: a smaller snapshot is much faster on a phone
+const probe = document.createElement('canvas'), probeCtx = probe.getContext('2d', {willReadFrequently:true});
+function drawUpright(cvs, c2d, r) {   // the current frame, turned r degrees clockwise and scaled down
+  const w = video.videoWidth, h = video.videoHeight, s = Math.min(1, SNAP_MAX / Math.max(w, h));
+  const sw = Math.round(w * s), sh = Math.round(h * s), W = r % 180 ? sh : sw, H = r % 180 ? sw : sh;
+  if (cvs.width !== W || cvs.height !== H) { cvs.width = W; cvs.height = H; }
+  c2d.setTransform(1, 0, 0, 1, W / 2, H / 2); c2d.rotate(r * Math.PI / 180);
+  c2d.drawImage(video, -sw / 2, -sh / 2, sw, sh); c2d.setTransform(1, 0, 0, 1, 0, 0);
+}
+function rotationCandidates(fromFile) {
+  if (fromFile || !grav) return [0, 90, 270, 180];
+  // the phone is held one way and the screen shows the other: the picture is sideways
+  const phoneWide = Math.abs(grav.x) > Math.abs(grav.y) * 1.2;
+  const screenWide = ((screen.orientation?.angle ?? window.orientation ?? 0) % 180) !== 0;
+  return phoneWide !== screenWide ? [90, 270] : [0];
+}
+function findRotation(fromFile) {   // the first turn of this frame in which the model sees the exercise pose
+  const w = video.videoWidth, h = video.videoHeight;
+  for (const r of rotationCandidates(fromFile)) {
+    if (r === rot) continue;
+    drawUpright(probe, probeCtx, r);
+    const raw = landmarker.image.detect(probe).landmarks?.[0];
+    if (!raw) continue;
+    const UW = r % 180 ? h : w, UH = r % 180 ? w : h;
+    if (!ex.measure(raw.map(p => ({x:p.x * UW, y:p.y * UH, visibility:p.visibility}))).err) return r;
+  }
+  return null;
+}
+function placeVideo() {   // show the raw picture turned upright, filling the stage like the overlay does
+  const flip = mode === 'cam' && mirror ? 'scaleX(-1) ' : '';
+  if (!rot) { video.style.cssText = ''; return; }
+  const W = stage.clientWidth, H = stage.clientHeight;
+  video.style.cssText = rot % 180
+    ? `inset:auto;left:50%;top:50%;width:${H}px;height:${W}px;transform:translate(-50%,-50%) ${flip}rotate(${rot}deg)`
+    : `transform:${flip}rotate(180deg)`;
+}
+new ResizeObserver(placeVideo).observe(stage);
+
+function detectAndDraw(t, fromFile) {
+  const w = video.videoWidth, h = video.videoHeight;
+  if (!w || !h || cpuRebuild) return cpuRebuild ? 'retry' : null;
+  const UW = rot % 180 ? h : w, UH = rot % 180 ? w : h;   // the upright frame, full size
+  if (cv.width !== UW || cv.height !== UH) { cv.width = UW; cv.height = UH; }
+  // hand the model a plain 2D snapshot: some phone GPUs cannot read a video texture directly
+  drawUpright(snap, snapCtx, rot);
+  const toLmk = res => { const raw = res.landmarks && res.landmarks[0]; return raw ? raw.map(p => ({x:p.x * UW, y:p.y * UH, visibility:p.visibility})) : null; };
+  let res, lmk;
+  try {
+    ts = Math.max(ts + 1, performance.now());
+    if (fromFile) {
+      // a recorded video: fresh detection first (tracking can latch onto a wrong pose), and the tracker,
+      // fed every frame, as the second opinion (fresh detection can lose a body that tracking still holds)
+      res = landmarker.image.detect(snap);
+      const tr = landmarker.video.detectForVideo(snap, ts);
+      lmk = toLmk(res);
+      if (!lmk || ex.measure(lmk).err) { const l2 = toLmk(tr); if (l2 && !ex.measure(l2).err) res = tr; }
+    } else {
+      res = landmarker.video.detectForVideo(snap, ts);
+      lmk = toLmk(res);
+      // tracking lost the pose (it can latch onto a wrong one after a fast move): detect this frame fresh,
+      // every frame mid-rep, every third frame while nobody is found
+      const midRep = coach.state === 'move' || coach.state === 'fin';
+      if ((midRep && (!lmk || ex.measure(lmk).err)) || (!lmk && ++camMiss % 3 === 0)) res = landmarker.image.detect(snap);
+      // some phone GPUs return no body at all, without an error: if it never found anyone, after 5s of a lit picture use the CPU
+      if (toLmk(res)) { camEmptySince = null; everSeen = true; }
+      else if (!everSeen && (camEmptySince ??= t) && t - camEmptySince > 5 && !snapIsBlank()) { camEmptySince = null; if (toCpu()) return 'retry'; }
+    }
+  }
+  catch (e) {
+    console.error(e);
+    if (toCpu()) return 'retry';   // the GPU build loaded but fails per frame
+    setStatus('تتبع الجسم وقف على الجهاز ده: ' + e.message, true); video.pause(); return false;
+  }
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  const raw = res.landmarks && res.landmarks[0];
+  const lm = raw ? raw.map(p => ({x:p.x * UW, y:p.y * UH, visibility:p.visibility})) : [];
+  const m = analyze(lm, t);
+  // a body is there but no usable pose for a while: check, about once a second, whether the picture is just
+  // turned (no body at all is not checked: the detector finds a person at any angle, so turning will not help)
+  if (m && !m.err) badSince = null;
+  else if (raw && t - (badSince ??= t) > (fromFile ? .15 : .7) && t - lastProbe > (fromFile ? .25 : 1)) {
+    lastProbe = t;
+    let r = null; try { r = findRotation(fromFile); } catch (e) { console.warn(e); }
+    if (r != null) { rot = r; badSince = null; coach.sm = {}; coach.win = {}; placeVideo(); }
+  }
+  if (fromFile && fileStats) { fileStats.frames++; if (m) fileStats.body++; if (m && !m.err) fileStats.pose++; }
+  if (raw) drawBones(lm);   // whatever the model sees, even a half body: the screen never looks dead
+  if (raw && m) drawOverlay(m);
+  if (!fromFile) { const dt = t - (lastCamT ?? t); lastCamT = t; if (dt > 0) camFps += (1 / dt - camFps) * .1; }
+  $('#live').textContent = (coach.live || (raw ? 'شايف جسم' : 'مش شايف حد')) + (fromFile ? '' : `  ·  ${rnd(camFps)} fps`);
+  return true;
+}
+let everSeen = false, camMiss = 0, camEmptySince = null, lastCamT = null, camFps = 0;
+function toCpu() {   // rebuild the model on the CPU, once
+  if (triedCpu || !makeCpu) return false;
+  triedCpu = true; setStatus('بنحوّل تتبع الجسم للمعالج…');
+  const old = landmarker;
+  cpuRebuild = makeCpu().then(l => { landmarker = l; try { old.video.close(); old.image.close(); } catch (x) {} setStatus(''); })
+    .catch(err => { console.error(err); setStatus('تتبع الجسم وقف على الجهاز ده.', true); })
+    .finally(() => { cpuRebuild = null; });
+  return true;
+}
+const BONES = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28],[27,31],[28,32]];
+function drawBones(lm) {   // the plain skeleton, faint, under the exercise overlay
+  const W = cv.width, lw = Math.max(2, W / 400), at = p => [mirror ? W - p.x : p.x, p.y];
+  ctx.strokeStyle = 'rgba(255,255,255,.45)'; ctx.lineWidth = lw; ctx.lineCap = 'round';
+  for (const [a, b] of BONES) {
+    if (!seen(lm[a]) || !seen(lm[b])) continue;
+    const [x1, y1] = at(lm[a]), [x2, y2] = at(lm[b]);
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  }
+}
+
+function loop() {
+  requestAnimationFrame(loop);
+  const now = performance.now();
+  if (mode === 'avatar') { if (av.ready && document.body.dataset.view === 'ex') av.render(now); return; }
+  if (mode !== 'cam' || !landmarker || video.readyState < 2 || video.paused || video.currentTime === lastVT) return;
+  lastVT = video.currentTime;
+  detectAndDraw(now / 1000);
+}
+
+// Coming back to the app (phone locked, app switched): the camera is paused and the wake lock gone.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || mode !== 'cam') return;
+  const live = stream && stream.getVideoTracks().some(t => t.readyState === 'live');
+  if (live) { video.play().catch(() => {}); wake(); } else startCam().catch(() => {});
+});
+
+/* ================= wiring ================= */
+function setEx(key) {
+  ex = EX[key];
+  $('#ctrlTitle').textContent = ex.name;
+  $('#exIntro').textContent = ex.msg.intro;
+  $('#tips').innerHTML = ex.tips.map(t => `<li>${t}</li>`).join('');
+  $('#rules').innerHTML = ex.rules.map(t => `<li>${t}</li>`).join('');
+  stopDemo(); resetCoach();
+  setMsg(mode === 'avatar' ? ex.msg.intro : ex.msg.ready, '');
+  if (mode === 'file') analyzeFile();   // judge the uploaded video again, from the start, as the new exercise
+}
+document.querySelectorAll('.pick').forEach(b => b.onclick = () => openEx(b.dataset.ex));
+$('#btnBack').onclick = () => history.state?.v === 'ex' ? history.back() : setView('home');
+$('#btnDemo').onclick = () => av.playing ? stopDemo() : startDemo();
+// full screen must be asked for inside the tap itself, before anything is awaited
+$('#btnCam').onclick = () => { goFull(); startCam().catch(() => { if (mode === 'avatar') leaveFull(); }); };
+$('#file').closest('label').addEventListener('click', unlockAudio);   // the tap itself, since iOS may not count the change event
+$('#file').onchange = e => { const f = e.target.files[0]; if (f) startFile(f); e.target.value = ''; };
+$('#btnFlip').onclick = () => {
+  const prev = facing; facing = facing === 'user' ? 'environment' : 'user';
+  startCam().catch(() => { facing = prev; });
+};
+$('#btnStop').onclick = () => history.state?.v === 'live' ? history.back() : closeLive();
+
+// each home card draws its exercise as one gold line, from the same pose the avatar and the analysis use
+function drawFigs() {
+  for (const svg of document.querySelectorAll('svg[data-fig]')) {
+    const E = EX[svg.dataset.fig], j = E.pose(svg.dataset.fig === 'situp' ? .55 : .15);
+    // the sit-up keeps its hands on the chest: an arm reaching for the knees would cross the thigh line
+    const pts = (E === EX.pushup ? ['hand', 'wr', 'el', 'sh', 'hip', 'kn', 'an', 'toe'] : ['sh', 'hip', 'kn', 'an', 'toe']).map(k => j[k]).filter(Boolean);
+    const d = E === EX.pushup ? 1 : -1, up = {x:j.sh.x - j.hip.x, y:j.sh.y - j.hip.y}, n = Math.hypot(up.x, up.y);
+    const head = {x:j.sh.x + up.x / n * .2, y:j.sh.y + up.y / n * .2 + (d > 0 ? -.02 : .02)};
+    const xs = [...pts, head].map(p => p.x), ys = [...pts, head].map(p => p.y);
+    const pad = .14, x0 = Math.min(...xs) - pad, x1 = Math.max(...xs) + pad, y0 = -.04, y1 = Math.max(...ys) + pad;
+    const P = p => `${(p.x - x0).toFixed(3)},${(y1 - p.y).toFixed(3)}`;
+    svg.setAttribute('viewBox', `0 0 ${(x1 - x0).toFixed(3)} ${(y1 - y0).toFixed(3)}`);
+    svg.setAttribute('preserveAspectRatio', 'xMidYMax meet');
+    const w = (x1 - x0) / 140;   // ~2px strokes whatever the size
+    const body = 'M' + pts.map(P).join(' L');
+    svg.innerHTML = `<path class="floor" d="M0,${(y1).toFixed(3)} H${(x1 - x0).toFixed(3)}" style="stroke-width:${w * .7}"/>`
+      + `<path d="${body}" style="stroke-width:${w}"/>`
+      + `<circle cx="${(head.x - x0).toFixed(3)}" cy="${(y1 - head.y).toFixed(3)}" r=".085" style="stroke-width:${w}"/>`;
+    const p = svg.querySelector('path:not(.floor)'); p.style.setProperty('--len', p.getTotalLength() + 1);
+  }
+}
+$('#btnVoice').onclick = e => {
+  voiceOn = !voiceOn; e.currentTarget.setAttribute('aria-pressed', voiceOn);
+  e.currentTarget.textContent = voiceOn ? 'الصوت شغّال' : 'الصوت مقفول';
+  if (voiceOn) { unlockAudio(); if (!arVoice) setStatus('الجهاز ده ما فيهوش صوت عربي، هنكلمك بصفارة: عالية للعدّة الصح وواطية للغلط.'); }
+};
+$('#btnReset').onclick = () => { setStatus(''); if (mode === 'file') analyzeFile(); else resetCoach(); };
+$('#btnCopy').onclick = async e => {
+  const b = e.currentTarget;
+  try { await navigator.clipboard.writeText(reportText()); b.textContent = 'اتنسخ'; }
+  catch (err) { b.textContent = 'النسخ مش متاح هنا'; }
+  setTimeout(() => { b.textContent = 'انسخ التقرير'; }, 1800);
+};
+
+window.formah = {ensureModel, get coach() { return coach; }, analyze, resetCoach, setEx, EX, toLm, repCurve, av};   // for debugging
+// an unexpected error is shown, never swallowed: «nothing happens» must not be possible
+addEventListener('error', e => setStatus('حصل خطأ: ' + (e.message || 'غير معروف'), true));
+addEventListener('unhandledrejection', e => { console.error(e.reason); setStatus('حصل خطأ: ' + (e.reason?.message || e.reason), true); });
+resetCoach(); setEx('pushup'); setMode('avatar'); drawFigs(); loop();
+{ const k = location.hash.slice(1); if (EX[k]) { history.replaceState(null, ''); openEx(k); } }   // #pushup / #situp opens that exercise directly
+initAvatar().finally(() => ensureModel(true).catch(() => {}));   // the avatar first, then the model in the background
+}
+</script>
+</body>
+</html>
