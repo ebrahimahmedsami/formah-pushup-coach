@@ -742,24 +742,40 @@ async function startCam() {
   unlockAudio();
   if (!navigator.mediaDevices?.getUserMedia) { setStatus('الكاميرا محتاجة الصفحة تتفتح من رابط https.', true); return; }
   const my = ++startToken; busy(true);
+  // the camera opens at once; the pose model (9 MB on first use) finishes loading while the picture shows
   try {
-    if (!await modelOrSay() || my !== startToken) return;
     stopMedia();
-    const s = await navigator.mediaDevices.getUserMedia({video:{facingMode:facing, width:{ideal:1280}, height:{ideal:720}}, audio:false});
+    setStatus('بنفتح الكاميرا…');
+    let s;
+    try { s = await navigator.mediaDevices.getUserMedia({video:{facingMode:facing, width:{ideal:1280}, height:{ideal:720}}, audio:false}); }
+    catch (e) {   // some phones refuse the size or the camera choice: any camera beats none
+      if (e.name === 'NotAllowedError' || my !== startToken) throw e;
+      console.warn('camera constraints refused, trying any camera', e);
+      s = await navigator.mediaDevices.getUserMedia({video:true, audio:false});
+    }
     if (my !== startToken) { s.getTracks().forEach(t => t.stop()); return; }
     stream = s; video.srcObject = s;
-    await video.play();
+    await timeout(video.play(), 8000, 'صورة الكاميرا ما ظهرتش');
     if (my !== startToken) return;
     mirror = facing === 'user'; camEmptySince = lastCamT = null; camFps = 0;
     $('#btnFlip').textContent = facing === 'user' ? 'حوّل للكاميرا الخلفية' : 'حوّل للكاميرا الأمامية';
     setMode('cam'); wake(); setStatus('');
+    stage.scrollIntoView({block:'nearest', behavior:'smooth'});   // the picture, not the buttons, is what to look at now
   } catch (e) {
     if (my !== startToken) return;
     console.error(e);
     stopMedia(); if (mode === 'cam') setMode('avatar');
-    setStatus(e.name === 'NotAllowedError' ? 'محتاجين إذن الكاميرا. اسمح بيه من إعدادات المتصفح.' : 'الكاميرا ما اشتغلتش: ' + e.message, true);
+    setStatus(e.name === 'NotAllowedError' ? 'محتاجين إذن الكاميرا. اسمح بيه من إعدادات المتصفح (القفل جنب اللينك).'
+      : e.name === 'NotReadableError' ? 'الكاميرا مشغولة في تطبيق تاني. اقفله وجرّب تاني.' : 'الكاميرا ما اشتغلتش: ' + e.message, true);
     throw e;
   } finally { if (my === startToken) busy(false); }
+  if (landmarker) return;
+  // the camera is on and the model still loading: say so, and analysis starts by itself when it is ready
+  setMsg('بنجهّز تتبع الجسم، ثواني…', '');
+  const slow = setTimeout(() => { if (!landmarker && mode === 'cam') setStatus('تحميل موديل تتبع الجسم واخد وقت (النت بطيء). هيشتغل لوحده أول ما يخلص.'); }, 15000);
+  const ok = await modelOrSay();
+  clearTimeout(slow);
+  if (ok && my === startToken && mode === 'cam') { setStatus(''); setMsg(ex.msg.ready, ''); }
 }
 
 // A recorded video is stepped through 12 frames a second (each frame drawn to a 2D snapshot first).
@@ -1015,6 +1031,9 @@ $('#btnCopy').onclick = async e => {
 };
 
 window.formah = {ensureModel, get coach() { return coach; }, analyze, resetCoach, setEx, EX, toLm, repCurve, av};   // for debugging
+// an unexpected error is shown, never swallowed: «nothing happens» must not be possible
+addEventListener('error', e => setStatus('حصل خطأ: ' + (e.message || 'غير معروف'), true));
+addEventListener('unhandledrejection', e => { console.error(e.reason); setStatus('حصل خطأ: ' + (e.reason?.message || e.reason), true); });
 resetCoach(); setEx('pushup'); setMode('avatar'); loop();
 initAvatar().finally(() => ensureModel(true).catch(() => {}));   // the avatar first, then the model in the background
 }
