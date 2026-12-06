@@ -174,8 +174,8 @@ const EX = {
   pushup: {
     name:'الضغط', period:2.6,
     crit:[['body','استقامة الجسم',.35], ['depth','العمق',.35], ['lock','فرد الدراع',.15], ['tempo','الإيقاع',.15]],
-    rules:['استقامة الجسم (كتف، وسط، كاحل): ٣٥٪', 'العمق، الكوع يوصل ٩٠ درجة: ٣٥٪', 'فرد الدراع للآخر فوق: ١٥٪', 'الإيقاع، العدّة ما تقلش عن ثانية: ١٥٪', 'لو الكوع ما نزلش تحت ١٢٠ درجة العدّة ما بتتحسبش.'],
-    tips:['الموبايل على الأرض من <b>جنبك</b>، على بعد مترين تقريبًا.', 'الموبايل بالعرض، وجسمك كله من راسك لرجلك جوه الكادر.', 'نور كويس، ويفضل ما يكونش في شباك وراك.'],
+    rules:['استقامة الجسم (كتف، وسط، كاحل): ٣٥٪', 'العمق، الكوع يوصل ٩٠ درجة: ٣٥٪', 'فرد الدراع للآخر فوق: ١٥٪', 'الإيقاع، العدّة ما تقلش عن ثانية: ١٥٪', 'لو الكوع ما نزلش تحت ١٢٠ درجة العدّة ما بتتحسبش.', 'لو رجلك مش باينة في الكادر، استقامة الجسم ما بتدخلش في النسبة.'],
+    tips:['الموبايل على الأرض من <b>جنبك</b>، على بعد متر ونص لمترين.', 'الموبايل بالعرض. لازم راسك وكتفك وإيدك ووسطك يبانوا، ولو رجلك باينة كمان نقدر نحكم على استقامة جسمك.', 'نور كويس، ويفضل ما يكونش في شباك وراك.'],
     msg:{sag:'شدّ بطنك، وسطك نازل', pike:'نزّل وسطك، خلي جسمك خط مستقيم', depth:'انزل أكتر لحد ما كوعك يبقى ٩٠ درجة',
       lock:'افرد إيدك للآخر وإنت طالع', tempo:'على مهلك، نزول وطلوع بهدوء', partial:'انزل أكتر، العدّة دي ما اتحسبتش',
       noPose:'خد وضع الضغط، والكاميرا من جنبك', ready:'افرد إيدك عشان نبدأ',
@@ -184,27 +184,32 @@ const EX = {
     measure(lm) {
       const S = sideOf(lm, ['sh','el','wr','hip','kn']), P = k => lm[S[k]];
       const sh = P('sh'), el = P('el'), wr = P('wr'), hip = P('hip');
-      const foot = seen(P('an')) ? P('an') : P('kn');   // ankles score low from a floor camera: fall back to the knee
-      if (![sh, el, wr, hip, foot].every(seen)) return {err:'noBody'};
-      const dx = foot.x - sh.x, dy = foot.y - sh.y;
+      if (![sh, el, wr, hip].every(seen)) return {err:'noBody'};
+      // a floor camera often cuts the legs: ankle, else knee, else judge the reps without the body line
+      const foot = seen(P('an')) ? P('an') : seen(P('kn')) ? P('kn') : null;
+      const end = foot || hip, dx = end.x - sh.x, dy = end.y - sh.y;
       const tilt = Math.atan2(Math.abs(dy), Math.abs(dx)) * 180 / Math.PI;
-      const yLine = Math.abs(dx) > 1 ? sh.y + dy * (hip.x - sh.x) / dx : hip.y;
-      return {e:ang(sh, el, wr), b:ang(sh, hip, foot), dir:hip.y > yLine ? 'sag' : 'pike',
-        err:(tilt > 50 || wr.y < sh.y) ? 'noPose' : null, sh, el, wr, hip, foot};
+      let b = null, dir = null;
+      if (foot) {
+        const yLine = Math.abs(dx) > 1 ? sh.y + dy * (hip.x - sh.x) / dx : hip.y;
+        b = ang(sh, hip, foot); dir = hip.y > yLine ? 'sag' : 'pike';
+      }
+      return {e:ang(sh, el, wr), b, dir, err:(tilt > 50 || wr.y < sh.y) ? 'noPose' : null, sh, el, wr, hip, foot};
     },
-    live:m => `elbow ${rnd(m.e)}°  ·  body ${rnd(m.b)}°`,
-    atRest:m => m.e > 150, leaving:m => m.e < 140,
+    live:m => `elbow ${rnd(m.e)}°  ·  body ${m.b == null ? '--' : rnd(m.b) + '°'}`,
+    // real arms rarely lock past ~155°; the lockout score still asks for more
+    atRest:m => m.e > 145, leaving:m => m.e < 130,
     newRep:m => ({minE:m.e, minB:m.b, dir:m.dir, maxE:0}),
-    acc(r, m) { r.minE = Math.min(r.minE, m.e); if (m.b < r.minB) { r.minB = m.b; r.dir = m.dir; } },
-    accFin(r, m) { r.maxE = Math.max(r.maxE, m.e); if (m.b < r.minB) { r.minB = m.b; r.dir = m.dir; } },
-    liveCue:m => m.b < 155 ? m.dir : null,
+    acc(r, m) { r.minE = Math.min(r.minE, m.e); if (m.b != null && (r.minB == null || m.b < r.minB)) { r.minB = m.b; r.dir = m.dir; } },
+    accFin(r, m) { r.maxE = Math.max(r.maxE, m.e); if (m.b != null && (r.minB == null || m.b < r.minB)) { r.minB = m.b; r.dir = m.dir; } },
+    liveCue:m => m.b != null && m.b < 155 ? m.dir : null,
     judge(r, dur) {
       if (r.minE > 120) return null;
-      return {s:{body:clamp01((r.minB - 150) / 15) * 100, depth:clamp01((120 - r.minE) / 30) * 100,
+      return {s:{body:r.minB == null ? null : clamp01((r.minB - 150) / 15) * 100, depth:clamp01((120 - r.minE) / 30) * 100,
         lock:clamp01((r.maxE - 145) / 15) * 100, tempo:clamp01((dur - .6) / .6) * 100}, keys:{body:r.dir || 'sag'}};
     },
-    overlay:m => ({lines:[[[m.sh, m.hip, m.foot], m.b >= 160 ? COL.good : m.b >= 150 ? COL.warn : COL.bad], [[m.sh, m.el, m.wr], COL.acc]],
-      dots:[m.sh, m.el, m.wr, m.hip], label:[m.el, rnd(m.e) + '°']}),
+    overlay:m => ({lines:[m.foot ? [[m.sh, m.hip, m.foot], m.b >= 160 ? COL.good : m.b >= 150 ? COL.warn : COL.bad] : [[m.sh, m.hip], '#9aa3ae'],
+      [[m.sh, m.el, m.wr], COL.acc]], dots:[m.sh, m.el, m.wr, m.hip], label:[m.el, rnd(m.e) + '°']}),
     center:.72,
     pose(k) {   // straight body from the ankles, hands under the shoulders
       const leg = B.thigh + B.shin, Lb = leg + B.torso, arm = B.upper + B.fore;
@@ -328,9 +333,12 @@ function analyze(lm, t) {
     return c.m;
   }
   c.lost = 0;
+  // light smoothing with a fixed time constant, so 15 fps and 60 fps lag the same
+  const dt = c.lastT == null ? 1 : Math.max(.005, Math.min(.5, t - c.lastT)), a = 1 - Math.exp(-dt / .045);
+  c.lastT = t;
   for (const k of ex.smooth) {
     if (m[k] == null) { c.sm[k] = null; continue; }
-    c.sm[k] = c.sm[k] == null ? m[k] : c.sm[k] + .45 * (m[k] - c.sm[k]);
+    c.sm[k] = c.sm[k] == null ? m[k] : c.sm[k] + a * (m[k] - c.sm[k]);
     m[k] = c.sm[k];
   }
   c.m = m; c.live = ex.live(m);
@@ -372,7 +380,7 @@ function finish(r) {
   const worst = ex.crit.find(([k]) => j.s[k] != null && j.s[k] < 70);   // crit is in priority order
   const key = worst ? (j.keys?.[worst[0]] || worst[0]) : null;
   const n = c.reps.length + 1;
-  c.reps.push({n, score, s:j.s, key});
+  c.reps.push({n, score, s:j.s, key, t0:r.t0, t1:r.t1, minE:r.minE, minB:r.minB});
   setMsg(`${n} · ${score}% · ${key ? ex.msg[key] : (score >= 90 ? 'ممتازة' : 'كويسة')}`, key ? 'bad' : 'good');
   say(key ? `${n}، ${ex.msg[key]}` : String(n), true);
   beep(!key);
@@ -584,6 +592,7 @@ function ensureModel() {
   return loading;
 }
 function stopMedia() {
+  fileJob++;   // cancels a video analysis in progress
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
   video.pause(); video.srcObject = null; video.removeAttribute('src'); video.load();
   if (objUrl) { URL.revokeObjectURL(objUrl); objUrl = null; }
@@ -618,6 +627,9 @@ async function startCam() {
     setStatus(e.name === 'NotAllowedError' ? 'محتاجين إذن الكاميرا. اسمح بيه من إعدادات المتصفح.' : 'الكاميرا ما اشتغلتش: ' + e.message, true);
   }
 }
+// A recorded video is stepped frame by frame (12 per second) instead of played,
+// so a slow phone sees every rep the same way a fast one does.
+let fileJob = 0;
 async function startFile(file) {
   unlockAudio();
   if (!await modelOrSay()) return;
@@ -625,36 +637,52 @@ async function startFile(file) {
     stopMedia();
     objUrl = URL.createObjectURL(file);
     video.src = objUrl; video.muted = true; mirror = false;
+    await new Promise((ok, bad) => { video.onloadeddata = ok; video.onerror = () => bad(new Error('صيغة الفيديو مش مدعومة')); });
     setMode('file');
-    await video.play();
-    setStatus('بنحلل الفيديو…');
+    analyzeFile();
   } catch (e) { console.error(e); setStatus('الفيديو ده ما اشتغلش: ' + e.message, true); }
 }
-video.addEventListener('ended', () => {
-  if (mode !== 'file') return;
+async function analyzeFile() {
+  const job = ++fileJob, step = 1 / 12, dur = video.duration;
+  video.pause();
+  for (let t = 0; t < dur; t += step) {
+    if (job !== fileJob || mode !== 'file') return;
+    video.currentTime = t;
+    await new Promise(r => video.addEventListener('seeked', r, {once:true}));
+    if (job !== fileJob) return;
+    if (!detectAndDraw(t)) return;
+    setStatus(`بنحلل الفيديو… ${rnd(t / dur * 100)}%`);
+  }
+  fileDone();
+}
+function fileDone() {
   const n = coach.reps.length, avg = n ? rnd(coach.reps.reduce((t, r) => t + r.score, 0) / n) : 0;
-  setStatus(n ? `خلصنا: ${n} عدّة، متوسط أداءك ${avg}%.` : 'خلصنا، بس ما لقيناش عدّات. اتأكد إن الفيديو من الجنب وجسمك كله باين.');
+  setStatus(n ? `خلصنا: ${n} عدّة، متوسط أداءك ${avg}%.` : 'خلصنا، بس ما لقيناش عدّات. اتأكد إن الفيديو من الجنب، وإن كتفك وإيدك ووسطك باينين.');
   setMsg(n ? `متوسط أداءك ${avg}%` : 'ما لقيناش عدّات', n ? (avg >= 85 ? 'good' : 'bad') : '');
-});
+}
 
-function loop() {
-  requestAnimationFrame(loop);
-  const now = performance.now();
-  if (mode === 'avatar') { if (av.ready) av.render(now); return; }
-  if (!landmarker || video.readyState < 2 || video.paused || video.ended || video.currentTime === lastVT) return;
-  lastVT = video.currentTime;
+function detectAndDraw(t) {
   if (cv.width !== video.videoWidth || cv.height !== video.videoHeight) { cv.width = video.videoWidth; cv.height = video.videoHeight; }
-  ts = Math.max(ts + 1, now);
+  ts = Math.max(ts + 1, performance.now());
   let res;
   try { res = landmarker.detectForVideo(video, ts); }
-  catch (e) { console.error(e); setStatus('تتبع الجسم وقف على الجهاز ده: ' + e.message, true); video.pause(); return; }
-  const t = mode === 'file' ? video.currentTime : now / 1000;
+  catch (e) { console.error(e); setStatus('تتبع الجسم وقف على الجهاز ده: ' + e.message, true); video.pause(); return false; }
   ctx.clearRect(0, 0, cv.width, cv.height);
   const raw = res.landmarks && res.landmarks[0];
   const lm = raw ? raw.map(p => ({x:p.x * cv.width, y:p.y * cv.height, visibility:p.visibility})) : [];
   const m = analyze(lm, t);
   if (raw && m) drawOverlay(m);
   $('#live').textContent = coach.live || '--';
+  return true;
+}
+
+function loop() {
+  requestAnimationFrame(loop);
+  const now = performance.now();
+  if (mode === 'avatar') { if (av.ready) av.render(now); return; }
+  if (mode !== 'cam' || !landmarker || video.readyState < 2 || video.paused || video.currentTime === lastVT) return;
+  lastVT = video.currentTime;
+  detectAndDraw(now / 1000);
 }
 
 /* ================= wiring ================= */
