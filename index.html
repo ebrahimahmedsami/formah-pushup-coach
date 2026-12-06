@@ -7,6 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@400;600;800&display=swap" rel="stylesheet">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 <style>
 :root{--bg:#f3f4f6;--card:#fff;--ink:#15181d;--mute:#5d6470;--line:#e2e5ea;--acc:#ff5a1f;--good:#12a150;--warn:#d99a00;--bad:#e5383b;--stage:#101317}
 @media (prefers-color-scheme:dark){:root{--bg:#0d1014;--card:#171b21;--ink:#eef0f3;--mute:#9aa3ae;--line:#2a3038}}
@@ -157,14 +158,17 @@ function sideOf(lm, keys) {
   const vis = s => keys.reduce((t, k) => t + (lm[s[k]]?.visibility ?? 0), 0);
   return vis(L) >= vis(R) ? L : R;
 }
-function ik(S, W, u, f) {   // two-bone IK in the side plane; the elbow bends back toward the feet
-  const d = Math.min(Math.hypot(W.x - S.x, W.y - S.y), u + f - .01), a = Math.atan2(W.y - S.y, W.x - S.x);
+function ik(S, W, u, f) {   // two-bone IK in the side plane; the elbow bends back toward the feet (smaller x)
+  const d = Math.min(Math.hypot(W.x - S.x, W.y - S.y), u + f - .001), a = Math.atan2(W.y - S.y, W.x - S.x);
   const c = Math.acos(Math.max(-1, Math.min(1, (u*u + d*d - f*f) / (2*u*d))));
-  return {x:S.x + u * Math.cos(a + c), y:S.y + u * Math.sin(a + c)};
+  const e1 = {x:S.x + u * Math.cos(a + c), y:S.y + u * Math.sin(a + c)}, e2 = {x:S.x + u * Math.cos(a - c), y:S.y + u * Math.sin(a - c)};
+  return e1.x < e2.x ? e1 : e2;
 }
+// body proportions in metres, measured from the 3D model's skeleton (hip joint to shoulder joint, etc.)
+const B = {upper:.278, fore:.283, torso:.469, thigh:.443, shin:.445, ankle:.084};
 
 /* ================= exercises =================
-   Poses are in a side-view plane: x to the right, y down, floor at y=200 (1 unit = 1 cm-ish). */
+   Poses are in metres in the side-view plane: x along the mat, y up, floor at y=0. */
 const EX = {
   pushup: {
     name:'الضغط', period:2.6,
@@ -200,11 +204,16 @@ const EX = {
     },
     overlay:m => ({lines:[[[m.sh, m.hip, m.foot], m.b >= 160 ? COL.good : m.b >= 150 ? COL.warn : COL.bad], [[m.sh, m.el, m.wr], COL.acc]],
       dots:[m.sh, m.el, m.wr, m.hip], label:[m.el, rnd(m.e) + '°']}),
-    pose(k) {
-      const A = {x:60, y:190}, Ls = 200, sy = 99.5 + 55 * k, th = Math.asin((A.y - sy) / Ls);
-      const S = {x:A.x + Ls * Math.cos(th), y:sy}, W = {x:238, y:195};
-      const H = lerp(A, S, .48);
-      return {sh:S, el:ik(S, W, 48, 48), wr:W, hand:{x:W.x + 11, y:198}, hip:H, kn:lerp(A, H, .5), an:A, toe:{x:50, y:198}, nod:-.15};
+    center:.72,
+    pose(k) {   // straight body from the ankles, hands under the shoulders
+      const leg = B.thigh + B.shin, Lb = leg + B.torso, arm = B.upper + B.fore;
+      const A = {x:0, y:.13}, wy = .05;
+      const top = wy + .993 * arm, bot = wy + .5 * arm, sy = top + (bot - top) * k;
+      const th = Math.asin((sy - A.y) / Lb), thTop = Math.asin((top - A.y) / Lb);
+      const S = {x:A.x + Lb * Math.cos(th), y:sy}, W = {x:A.x + Lb * Math.cos(thTop), y:wy};
+      const H = lerp(A, S, leg / Lb);
+      return {sh:S, el:ik(S, W, B.upper, B.fore), wr:W, hand:{x:W.x + .09, y:.02},
+        hip:H, kn:lerp(A, H, B.shin / leg), an:A, toe:{x:A.x + .035, y:.015}, nod:.12};
     }
   },
 
@@ -244,24 +253,28 @@ const EX = {
       lines.push(m.an ? [[m.hip, m.kn, m.an], m.knee <= 110 ? COL.good : m.knee <= 140 ? COL.warn : COL.bad] : [[m.hip, m.kn], COL.warn]);
       return {lines, dots:[m.sh, m.hip, m.kn], label:[m.hip, rnd(m.lift) + '°']};
     },
-    pose(k) {
-      const H = {x:170, y:187}, K = {x:112, y:118}, A = {x:71, y:196}, phi = 72 * k * Math.PI / 180;
-      const S = {x:H.x + 105 * Math.cos(phi), y:H.y - 105 * Math.sin(phi)};
+    center:-.1,
+    pose(k) {   // on the back, knees bent, feet flat; the torso hinges at the hips
+      const H = {x:0, y:.1}, a = 50 * Math.PI / 180;
+      const K = {x:H.x - B.thigh * Math.cos(a), y:H.y + B.thigh * Math.sin(a)};
+      const dy = K.y - B.ankle, A = {x:K.x - Math.sqrt(Math.max(0, B.shin ** 2 - dy * dy)), y:B.ankle};
+      const phi = 72 * k * Math.PI / 180;
+      const S = {x:H.x + B.torso * Math.cos(phi), y:H.y + B.torso * Math.sin(phi)};
       // arms rest along the body when lying and reach for the knees on the way up
       const toH = {x:H.x - S.x, y:H.y - S.y}, toK = {x:K.x - S.x, y:K.y - S.y};
       const nh = Math.hypot(toH.x, toH.y), nk = Math.hypot(toK.x, toK.y), t = Math.min(1, k * 1.4);
       let ux = (toH.x / nh) * (1 - t) + (toK.x / nk) * t, uy = (toH.y / nh) * (1 - t) + (toK.y / nk) * t;
       const ul = Math.hypot(ux, uy); ux /= ul; uy /= ul;
-      const W = {x:S.x + 90 * ux, y:S.y + 90 * uy};
-      return {sh:S, el:{x:S.x + 46 * ux, y:S.y + 46 * uy}, wr:W, hand:{x:W.x + 11 * ux, y:W.y + 11 * uy},
-        hip:H, kn:K, an:A, toe:{x:50, y:198}, nod:.25 * k};
+      const at = d => ({x:S.x + d * ux, y:S.y + d * uy});
+      return {sh:S, el:at(B.upper), wr:at(B.upper + B.fore), hand:at(B.upper + B.fore + .09),
+        hip:H, kn:K, an:A, toe:{x:A.x - .11, y:.01}, nod:.35 * k};
     }
   }
 };
 let ex = EX.pushup;
 
-function toLm(j) {   // pose -> MediaPipe-style landmarks, both sides, for the self-test
-  const lm = [], put = (ids, p) => ids.forEach(id => lm[id] = {x:p.x, y:p.y, visibility:1});
+function toLm(j) {   // pose -> MediaPipe-style landmarks (image coords, y down), both sides, for the self-test
+  const lm = [], put = (ids, p) => ids.forEach(id => lm[id] = {x:p.x * 500, y:(2 - p.y) * 500, visibility:1});
   put([11, 12], j.sh); put([13, 14], j.el); put([15, 16], j.wr); put([23, 24], j.hip); put([25, 26], j.kn); put([27, 28], j.an);
   return lm;
 }
@@ -410,86 +423,102 @@ function drawOverlay(m) {
   ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x, y - h * 1.2);
 }
 
-/* ================= 3D mannequin ================= */
-const av = {ready:false, playing:false, t0:0, reps:3, yaw:.42, dragging:false};
+/* ================= 3D avatar: a rigged human body driven by the exercise poses ================= */
+const BODY_URL = 'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r160/examples/models/gltf/Xbot.glb';
+const av = {ready:false, playing:false, t0:0, reps:3, yaw:.5, dragging:false};
 async function initAvatar() {
-  let THREE;
-  try { THREE = await import(THREE_URL); } catch (e) { setStatus('الأفاتار ما اتحمّلش. اتأكد من النت.', true); return; }
+  let THREE, GLTFLoader;
+  try {
+    THREE = await import('three');
+    ({GLTFLoader} = await import('three/addons/loaders/GLTFLoader.js'));
+  } catch (e) { console.error(e); setStatus('الأفاتار ما اتحمّلش. اتأكد من النت.', true); return; }
   const host = $('#av3d');
   let renderer;
   try { renderer = new THREE.WebGLRenderer({antialias:true}); } catch (e) { setStatus('الجهاز ده مش بيدعم رسم الأفاتار الـ3D.', true); return; }
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
   host.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x101317);
-  scene.fog = new THREE.Fog(0x101317, 6, 14);
-  const cam = new THREE.PerspectiveCamera(32, 16 / 9, .1, 50);
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x1c2128, 1.1));
-  const sun = new THREE.DirectionalLight(0xffffff, 2.2);
-  sun.position.set(1.2, 4.5, 3); sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048); sun.shadow.radius = 4; sun.shadow.bias = -.0004;
-  Object.assign(sun.shadow.camera, {left:-3, right:3, top:3, bottom:-3, near:.5, far:12});
-  sun.target.position.set(1.6, 0, 0); scene.add(sun, sun.target);
-  const rim = new THREE.DirectionalLight(0xbcd2ff, .7); rim.position.set(-3, 2, -3); scene.add(rim);
+  scene.fog = new THREE.Fog(0x101317, 5, 12);
+  const cam = new THREE.PerspectiveCamera(32, 16 / 9, .05, 50);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x1c2128, 1.2));
+  const sun = new THREE.DirectionalLight(0xffffff, 2.4);
+  sun.position.set(.8, 4, 2.6); sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048); sun.shadow.radius = 5; sun.shadow.bias = -.0003; sun.shadow.normalBias = .02;
+  Object.assign(sun.shadow.camera, {left:-2.5, right:2.5, top:2.5, bottom:-2.5, near:.5, far:10});
+  scene.add(sun, sun.target);
+  const rim = new THREE.DirectionalLight(0xbcd2ff, .9); rim.position.set(-3, 2.2, -2.5); scene.add(rim);
 
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshStandardMaterial({color:0x1a1f26, roughness:1}));
   floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
-  const matMesh = new THREE.Mesh(new THREE.BoxGeometry(2.9, .012, .9), new THREE.MeshStandardMaterial({color:0x2b323b, roughness:.9}));
-  matMesh.position.set(1.65, .006, 0); matMesh.receiveShadow = true; scene.add(matMesh);
+  const mat = new THREE.Mesh(new THREE.BoxGeometry(2.1, .01, .75), new THREE.MeshStandardMaterial({color:0x2b323b, roughness:.9}));
+  mat.position.y = .005; mat.receiveShadow = true; scene.add(mat);
 
-  const skin = new THREE.MeshStandardMaterial({color:0xf6f6f4, roughness:.42});
-  const joint = new THREE.MeshStandardMaterial({color:0xe9eaec, roughness:.5});
-  const UP = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
-  const add = m => { m.castShadow = true; m.receiveShadow = true; scene.add(m); return m; };
-  const seg = (r1, r2) => add(new THREE.Mesh(new THREE.CylinderGeometry(r2, r1, 1, 24), skin));
-  const ball = r => add(new THREE.Mesh(new THREE.SphereGeometry(r, 24, 16), joint));
-  const ell = () => add(new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), skin));
-  const tmpM = new THREE.Matrix4();
-  function placeSeg(m, a, b) {
-    const d = b.clone().sub(a), len = d.length();
-    m.position.copy(a).addScaledVector(d, .5); m.scale.set(1, len, 1);
-    m.quaternion.setFromUnitVectors(UP, d.normalize());
+  setStatus('بنحمّل الأفاتار…');
+  let gltf;
+  try { gltf = await new GLTFLoader().loadAsync(BODY_URL); }
+  catch (e) { console.error(e); setStatus('الأفاتار ما اتحمّلش. اتأكد من النت.', true); return; }
+  setStatus('');
+  const model = gltf.scene, rig = new THREE.Group();
+  rig.add(model); scene.add(rig);
+  const white = new THREE.MeshStandardMaterial({color:0xf5f5f3, roughness:.42});
+  const seams = new THREE.MeshStandardMaterial({color:0xd6d9de, roughness:.5});
+  const bone = {};
+  model.traverse(o => {
+    if (o.isMesh) { o.material = /Joints/.test(o.name) ? seams : white; o.castShadow = o.receiveShadow = true; o.frustumCulled = false; }
+    if (o.isBone) bone[o.name.replace('mixamorig', '')] = o;
+  });
+  const bind = new Map(Object.values(bone).map(b => [b, b.quaternion.clone()]));
+  const childDir = n => bone[n].children.find(c => c.isBone).position.clone().normalize();
+  const DIR = {}; for (const s of ['Left', 'Right']) for (const p of ['Arm', 'ForeArm', 'Hand', 'UpLeg', 'Leg', 'Foot']) DIR[s + p] = childDir(s + p);
+  DIR.Neck = childDir('Neck');
+
+  const wpos = o => new THREE.Vector3().setFromMatrixPosition(o.matrixWorld);
+  const mid = (a, b) => wpos(bone[a]).add(wpos(bone[b])).multiplyScalar(.5);
+  // the model's own torso frame in its bind pose: spine axis and forward (it faces +Z)
+  model.updateMatrixWorld(true);
+  const X0 = new THREE.Vector3(1, 0, 0);
+  const spine0 = mid('LeftArm', 'RightArm').sub(mid('LeftUpLeg', 'RightUpLeg')).normalize();
+  const fwd0 = new THREE.Vector3().crossVectors(X0, spine0).normalize();
+  const qBindInv = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X0, spine0, fwd0)).invert();
+
+  const _q = new THREE.Quaternion(), _pq = new THREE.Quaternion(), _d = new THREE.Vector3(), _c = new THREE.Vector3();
+  function aim(name, target) {   // turn one bone so it points at a world-space target, keeping its parent
+    const b = bone[name];
+    b.updateWorldMatrix(true, false);
+    _d.copy(target).sub(wpos(b)).normalize();
+    b.getWorldQuaternion(_q);
+    _c.copy(DIR[name]).applyQuaternion(_q).normalize();
+    const nw = new THREE.Quaternion().setFromUnitVectors(_c, _d).multiply(_q);
+    b.parent.getWorldQuaternion(_pq);
+    b.quaternion.copy(_pq.invert().multiply(nw));
+    b.updateWorldMatrix(false, true);
   }
-  function placeEll(m, c, yAxis, sx, sy, sz) {   // y along yAxis (in the side plane), z across the body
-    const x = new THREE.Vector3().crossVectors(yAxis, Z).normalize();
-    m.quaternion.setFromRotationMatrix(tmpM.makeBasis(x, yAxis, Z));
-    m.position.copy(c); m.scale.set(sx, sy, sz);
-  }
-  const V = (p, z) => new THREE.Vector3(p.x / 100, (200 - p.y) / 100, z);
+  const V = (p, z) => new THREE.Vector3(p.x, p.y, z);
 
-  const limbs = [1, -1].map(side => ({side,
-    upper:seg(.058, .046), fore:seg(.045, .034), hand:ell(), thigh:seg(.1, .066), shin:seg(.068, .042), foot:ell(),
-    jS:ball(.064), jE:ball(.047), jW:ball(.036), jH:ball(.095), jK:ball(.066), jA:ball(.044)}));
-  const chest = ell(), belly = ell(), pelvis = ell(), neck = seg(.045, .042), head = ell();
-
-  function pose(j, breath) {
-    for (const l of limbs) {
-      const zs = .2 * l.side, zh = .1 * l.side;
-      const S = V(j.sh, zs), E = V(j.el, zs), W = V(j.wr, zs), Hn = V(j.hand, zs);
-      const H = V(j.hip, zh), K = V(j.kn, zh), A = V(j.an, zh), T = V(j.toe, zh);
-      placeSeg(l.upper, S, E); placeSeg(l.fore, E, W);
-      placeSeg(l.thigh, H, K); placeSeg(l.shin, K, A);
-      l.jS.position.copy(S); l.jE.position.copy(E); l.jW.position.copy(W);
-      l.jH.position.copy(H); l.jK.position.copy(K); l.jA.position.copy(A);
-      const hd = Hn.clone().sub(W);
-      placeEll(l.hand, W.clone().addScaledVector(hd, .5), hd.clone().normalize(), .028, hd.length() / 2 + .02, .042);
-      const fd = T.clone().sub(A);
-      placeEll(l.foot, A.clone().addScaledVector(fd, .55), fd.clone().normalize(), .035, fd.length() / 2 + .04, .045);
+  function pose(j, face) {
+    for (const [b, q] of bind) b.quaternion.copy(q);
+    // torso: spine along hip->shoulder, chest facing the floor (push-up) or the ceiling (sit-up)
+    const d = new THREE.Vector3(j.sh.x - j.hip.x, j.sh.y - j.hip.y, 0).normalize();
+    const f = new THREE.Vector3(-d.y * face, d.x * face, 0);
+    const x = new THREE.Vector3().crossVectors(d, f);
+    const qT = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, d, f));
+    rig.quaternion.copy(qT.multiply(qBindInv)); rig.position.set(0, 0, 0);
+    rig.updateMatrixWorld(true);
+    rig.position.add(V(j.hip, 0).sub(mid('LeftUpLeg', 'RightUpLeg')));
+    rig.updateMatrixWorld(true);
+    // limbs stay in their own side plane (each bone keeps its z)
+    for (const s of ['Left', 'Right']) {
+      const z = n => wpos(bone[s + n]).z;
+      aim(s + 'Arm', V(j.el, z('Arm'))); aim(s + 'ForeArm', V(j.wr, z('ForeArm'))); aim(s + 'Hand', V(j.hand, z('Hand')));
+      aim(s + 'UpLeg', V(j.kn, z('UpLeg'))); aim(s + 'Leg', V(j.an, z('Leg'))); aim(s + 'Foot', V(j.toe, z('Foot')));
     }
-    const hc = V(j.hip, 0), sc = V(j.sh, 0), sp = sc.clone().sub(hc), len = sp.length(), y = sp.clone().normalize();
-    const at = f => hc.clone().addScaledVector(y, len * f);
-    placeEll(chest, at(.7), y, .135 * breath, .32, .215 * breath);
-    placeEll(belly, at(.4), y, .12, .27, .175);
-    placeEll(pelvis, at(.1), y, .125, .19, .19);
-    // head tilts a little: down toward the floor in a push-up, chin to chest on a sit-up
-    const x = new THREE.Vector3().crossVectors(y, Z).normalize();
-    const hy = y.clone().multiplyScalar(Math.cos(j.nod)).addScaledVector(x, Math.sin(j.nod)).normalize();
-    const hcen = sc.clone().addScaledVector(y, .05).addScaledVector(hy, .14);
-    placeSeg(neck, sc.clone().addScaledVector(y, .02), hcen.clone().addScaledVector(hy, -.07));
-    placeEll(head, hcen, hy, .1, .125, .095);
+    const n = wpos(bone.Neck), hd = d.clone().multiplyScalar(Math.cos(j.nod)).addScaledVector(f, Math.sin(j.nod));
+    aim('Neck', n.addScaledVector(hd, .2));
   }
 
   function resize() {
@@ -502,7 +531,7 @@ async function initAvatar() {
   // drag to orbit
   const cvs = renderer.domElement; let lastX = 0;
   cvs.addEventListener('pointerdown', e => { av.dragging = true; lastX = e.clientX; cvs.setPointerCapture(e.pointerId); });
-  cvs.addEventListener('pointermove', e => { if (!av.dragging) return; av.yaw -= (e.clientX - lastX) * .008; av.yaw = Math.max(-1.4, Math.min(1.4, av.yaw)); lastX = e.clientX; });
+  cvs.addEventListener('pointermove', e => { if (!av.dragging) return; av.yaw = Math.max(-1.5, Math.min(1.5, av.yaw - (e.clientX - lastX) * .008)); lastX = e.clientX; });
   cvs.addEventListener('pointerup', () => { av.dragging = false; });
 
   av.render = now => {
@@ -512,10 +541,10 @@ async function initAvatar() {
       if (el >= per * av.reps) stopDemo();
       else k = repCurve((el % per) / per);
     }
-    const breath = 1 + .015 * Math.sin(now / 650);
-    pose(ex.pose(k), breath);
-    const tx = 1.62, ty = .5, r = 3.6;   // body sits low in frame, clear of the banner on top
-    cam.position.set(tx + r * Math.sin(av.yaw) * .9, 1.35, r * Math.cos(av.yaw));
+    pose(ex.pose(k), ex === EX.pushup ? -1 : 1);
+    const tx = ex.center, sit = ex === EX.situp, r = sit ? 3.2 : 2.9, ty = sit ? .45 : .32;   // sitting up is taller
+    mat.position.x = tx; sun.position.x = tx + .8; sun.target.position.set(tx, 0, 0);
+    cam.position.set(tx + r * Math.sin(av.yaw), 1.15, r * Math.cos(av.yaw));
     cam.lookAt(tx, ty, 0);
     renderer.render(scene, cam);
   };
