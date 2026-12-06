@@ -445,12 +445,24 @@ function prefetchVoice(lines) {
   for (let i = 0; i < 3; i++) worker();
 }
 
+const recentSaid = [];
+// the phone's speaker reaches its own mic: words heard that mostly repeat what the coach just said are the coach
+function isEcho(text) {
+  const words = norm(text).trim().split(' ').filter(w => w.length > 1);
+  if (words.length < 3) return false;   // a short answer ("جاهز", "تمام") is the trainee, even if the coach used the word
+  const now = nowMs();
+  return recentSaid.some(r => {
+    if (now - r.t > 15000 * SPEED) return false;
+    const said = new Set(norm(r.text).trim().split(' '));
+    return words.filter(w => said.has(w)).length / words.length >= .75;
+  });
+}
 let speakChain = Promise.resolve(), speakingText = '', speakGen = 0, quietUntil = 0, sayId = 0;
 function setSpeaking(text) {
   speakingText = text;
   document.body.classList.toggle('speaking', !!text);
-  if (text) $('#said').textContent = text;
-  else quietUntil = nowMs() + 450 * SPEED;   // the tail of our own voice must not be heard as the trainee
+  if (text) { $('#said').textContent = text; recentSaid.push({text, t:nowMs()}); if (recentSaid.length > 6) recentSaid.shift(); }
+  else quietUntil = nowMs() + 900 * SPEED;   // the tail of our own voice must not be heard as the trainee
 }
 function sayNow(text) {
   if (!S.on || !text) return Promise.resolve();   // the session ended: nothing more is said
@@ -562,6 +574,7 @@ function onHeard(text, final) {
     if (!final) return;
   }
   if (!final) { $('#heard').textContent = text; return; }
+  if (isEcho(text)) { log('echo', text); $('#heard').textContent = ''; return; }
   $('#heard').textContent = 'سمعتك: ' + text;
   log('heard', text);
   if (waiting) { const w = waiting; waiting = null; w(text); return; }
@@ -845,7 +858,7 @@ async function think(event) {
       try {
         const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 15000);
         const r = await fetch(OR_URL, {method:'POST', signal:ctl.signal, headers:{Authorization:'Bearer ' + KEY, 'Content-Type':'application/json', 'X-Title':'Formah coach'},
-          body:JSON.stringify({model:BRAIN, max_tokens:300, temperature:.7, response_format:{type:'json_object'},
+          body:JSON.stringify({model:BRAIN, max_tokens:500, temperature:.7, response_format:{type:'json_object'},
             messages:[{role:'system', content:BRAIN_SYS}, ...S.hist]})});
         clearTimeout(to);
         const j = await r.json();
