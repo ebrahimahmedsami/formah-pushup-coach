@@ -240,7 +240,22 @@ body.live #status{bottom:auto;top:calc(64px + env(safe-area-inset-top))}
 {
 // two CDNs for the same pinned package: a phone on a flaky or filtered network may fail one of them
 const VISION = ['https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14', 'https://unpkg.com/@mediapipe/tasks-vision@0.10.14'];
-const MODEL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task';
+const MODELS = ['models/pose_landmarker_full.task', 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task'];
+let modelBytes = null;
+// fetched once and handed to both runners, so the 9 MB file is never downloaded twice
+async function loadModelBytes() {
+  if (modelBytes) return modelBytes;
+  let last;
+  for (const url of MODELS) {
+    try {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error('model ' + r.status);
+      return modelBytes = new Uint8Array(await r.arrayBuffer());
+    } catch (e) { last = e; console.warn('model', url, e); }
+  }
+  throw last;
+}
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), ms))]);
 
 const $ = s => document.querySelector(s);
 const video = $('#vid'), cv = $('#cv'), ctx = cv.getContext('2d'), stage = $('#stage');
@@ -775,15 +790,15 @@ function ensureModel(quiet) {
   const say = (text, bad) => { if (modelWanted) setStatus(text, bad); };
   const fromCdn = async base => {
     const {PoseLandmarker, FilesetResolver} = await import(base + '/vision_bundle.mjs');
-    const fs = await FilesetResolver.forVisionTasks(base + '/wasm');
+    const [fs, bytes] = await Promise.all([FilesetResolver.forVisionTasks(base + '/wasm'), loadModelBytes()]);
     // two runners on one model: VIDEO tracks frame to frame (fast, for the live camera);
     // IMAGE detects every frame from scratch (slower, never stuck on a wrong pose after a fast move)
     const one = (delegate, runningMode) => PoseLandmarker.createFromOptions(fs, {
-      baseOptions:{modelAssetPath:MODEL, delegate}, runningMode, numPoses:1,
+      baseOptions:{modelAssetBuffer:bytes.slice(), delegate}, runningMode, numPoses:1,
       minPoseDetectionConfidence:.5, minPosePresenceConfidence:.5, minTrackingConfidence:.5
     });
     const make = async delegate => ({video:await one(delegate, 'VIDEO'), image:await one(delegate, 'IMAGE')});
-    try { const l = await make('GPU'); makeCpu = () => make('CPU'); return l; }
+    try { const l = await withTimeout(make('GPU'), 12000); makeCpu = () => make('CPU'); return l; }
     catch (e) { console.warn('GPU delegate failed, using CPU', e); return make('CPU'); }
   };
   loading = (async () => {
