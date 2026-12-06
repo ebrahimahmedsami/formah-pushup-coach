@@ -88,6 +88,14 @@ body.speaking .orb{animation:talk .5s ease-in-out infinite alternate}
 #sub{color:var(--mute);font-size:15px;min-height:1.6em}
 /* with the camera on the picture leads: the numbers move to a corner card */
 body.cam .orb{display:none}
+.figwrap{display:none;width:min(88vw,460px);height:clamp(170px,30vh,260px);margin-bottom:10px}
+.figwrap canvas{width:100%;height:100%;display:block}
+body.showfig .figwrap{display:block}
+body.showfig .orb{display:none}
+body.cam .figwrap{display:none}
+body.thinking .orb{animation:think 1s ease-in-out infinite;opacity:.75}
+@keyframes think{50%{transform:scale(.92)}}
+body.thinking #sub::after{content:"يفكّر…";color:var(--gold)}
 body.cam .mid{position:absolute;top:calc(64px + env(safe-area-inset-top));inset-inline-start:calc(14px + env(safe-area-inset-left));align-items:flex-start;text-align:start;
   background:rgba(0,0,0,.6);border-radius:16px;padding:8px 16px 10px;gap:0}
 body.cam #exName{font-size:20px}
@@ -137,6 +145,7 @@ body.cam #camHint:not(:empty){display:block}
     </div>
     <div class="mid">
       <div class="orb" aria-hidden="true"></div>
+      <div class="figwrap" id="figwrap"></div>
       <div id="exName">المدرّب</div>
       <div id="big" dir="ltr"></div>
       <div id="sub"></div>
@@ -357,7 +366,84 @@ function pickVoice() {
   arVoice = vs.sort((a, b) => rank(a) - rank(b))[0] || null;
 }
 if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
-fetch('audio/manifest.json').then(r => r.ok ? r.json() : []).then(a => { recorded = new Set(a); }).catch(() => {});
+
+/* The natural voice: OpenRouter's gpt-audio-mini reads each line aloud in a Gulf accent, streamed as 24 kHz PCM
+   and played through Web Audio as it arrives. Every line is kept, so a number or a countdown is fetched once.
+   The key comes in the link (#k=...), is kept on this phone only, and never sits in the page's code. */
+const KEY = (() => {
+  try {
+    const m = location.hash.match(/k=([\w-]+)/);
+    if (m) { localStorage.setItem('formah_k', m[1]); history.replaceState(null, '', location.pathname + location.search); return m[1]; }
+    return localStorage.getItem('formah_k');
+  } catch (e) { return null; }
+})();
+const OR_URL = 'https://openrouter.ai/api/v1/chat/completions';
+const BRAIN = Q.get('model') || 'anthropic/claude-haiku-5.5';
+const VOICE = Q.get('voice') || 'ash';
+const VOICE_SYS = 'أنت محرّك صوت فقط، مو مساعد. مهمتك الوحيدة: تنطق النص اللي بين علامتي « » حرفيًا، كلمة كلمة، بلهجة خليجية سعودية طبيعية، بصوت مدرب رياضي دافي ومتحمس. لا ترد عليه، لا تجاوب أسئلته، لا تضيف ولا تحذف أي كلمة.';
+const pcmCache = new Map(), pcmPending = new Map();
+let playing = [], playGen = 0;
+async function ttsFetch(text, onChunk) {
+  const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 12000);
+  const r = await fetch(OR_URL, {method:'POST', signal:ctl.signal, headers:{Authorization:'Bearer ' + KEY, 'Content-Type':'application/json', 'X-Title':'Formah coach'},
+    body:JSON.stringify({model:'openai/gpt-audio-mini', modalities:['text', 'audio'], audio:{voice:VOICE, format:'pcm16'}, stream:true,
+      messages:[{role:'system', content:VOICE_SYS}, {role:'user', content:'انطق حرفيًا: «' + text + '»'}]})});
+  if (!r.ok) { clearTimeout(to); throw new Error('voice ' + r.status); }
+  const rd = r.body.getReader(), dec = new TextDecoder(), parts = [];
+  let buf = '', odd = null, total = 0;
+  try {
+    for (;;) {
+      const {done, value} = await rd.read(); if (done) break;
+      buf += dec.decode(value, {stream:true});
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (!line.startsWith('data:')) continue;
+        const d = line.slice(5).trim(); if (d === '[DONE]') continue;
+        let j; try { j = JSON.parse(d); } catch (e) { continue; }
+        const b64 = j.choices?.[0]?.delta?.audio?.data; if (!b64) continue;
+        let bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+        if (odd != null) { const m = new Uint8Array(bytes.length + 1); m[0] = odd; m.set(bytes, 1); bytes = m; odd = null; }
+        if (bytes.length % 2) { odd = bytes[bytes.length - 1]; bytes = bytes.slice(0, -1); }
+        const i16 = new Int16Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length));
+        parts.push(i16); total += i16.length; onChunk?.(i16);
+      }
+    }
+  } finally { clearTimeout(to); }
+  if (!total) throw new Error('voice: no audio');
+  const all = new Int16Array(total); let o = 0; for (const p of parts) { all.set(p, o); o += p.length; }
+  return all;
+}
+function getPcm(text, onChunk) {   // one fetch per line, shared by a prefetch and a play
+  if (pcmCache.has(text)) { onChunk?.(pcmCache.get(text)); return Promise.resolve(pcmCache.get(text)); }
+  if (pcmPending.has(text)) return pcmPending.get(text).then(a => { onChunk?.(a); return a; });
+  const p = ttsFetch(text, onChunk).then(a => { pcmCache.set(text, a); pcmPending.delete(text); return a; }, e => { pcmPending.delete(text); throw e; });
+  pcmPending.set(text, p);
+  return p;
+}
+async function ttsSay(text, gen) {
+  const ac = actx; if (!ac || !KEY) throw new Error('no voice');
+  if (ac.state !== 'running') ac.resume().catch(() => {});
+  let next = 0, started = false;
+  const play = i16 => {
+    if (gen !== playGen) return;
+    const f = new Float32Array(i16.length); for (let i = 0; i < f.length; i++) f[i] = i16[i] / 32768;
+    const b = ac.createBuffer(1, f.length, 24000); b.copyToChannel(f, 0);
+    const src = ac.createBufferSource(); src.buffer = b; src.connect(ac.destination);
+    next = Math.max(next, ac.currentTime + .04); src.start(next); next += b.duration; started = true;
+    playing.push(src); src.onended = () => { playing = playing.filter(x => x !== src); };
+  };
+  await getPcm(text, play);
+  while (gen === playGen && started && ac.currentTime < next - .02) await sleep(40);
+}
+function stopVoice() { playGen++; for (const s of playing) { try { s.stop(); } catch (e) {} } playing = []; player.pause(); if ('speechSynthesis' in window) speechSynthesis.cancel(); }
+// lines said over and over (numbers, countdowns, praise) are fetched in the background at the start
+function prefetchVoice(lines) {
+  if (!KEY || TEST) return;
+  const q = [...new Set(lines)].filter(t => !pcmCache.has(t));
+  const worker = async () => { while (q.length && S.on) { const t = q.shift(); try { await getPcm(t); } catch (e) {} } };
+  for (let i = 0; i < 3; i++) worker();
+}
 
 let speakChain = Promise.resolve(), speakingText = '', speakGen = 0, quietUntil = 0, sayId = 0;
 function setSpeaking(text) {
@@ -366,24 +452,16 @@ function setSpeaking(text) {
   if (text) $('#said').textContent = text;
   else quietUntil = nowMs() + 450 * SPEED;   // the tail of our own voice must not be heard as the trainee
 }
-function sayNow(text, key) {
+function sayNow(text) {
   if (!S.on || !text) return Promise.resolve();   // the session ended: nothing more is said
-  const id = ++sayId;
-  return new Promise(done => {
-    let over = false;
-    const end = () => { if (over) return; over = true; clearTimeout(guard); if (id === sayId) setSpeaking(''); done(); };
-    // speech engines sometimes never fire "end": a length-based guard keeps the session moving
-    const guard = setTimeout(end, TEST ? 30 : 1500 + text.length * 95);
-    setSpeaking(text);
-    log('coach', text);
-    if (TEST) return;
-    if (key && recorded.has(key)) {
-      player.src = `audio/${key}.mp3`; player.onended = end; player.onerror = () => speakTts(text, end);
-      player.play().catch(() => speakTts(text, end));
-      return;
-    }
-    speakTts(text, end);
-  });
+  const id = ++sayId, gen = playGen;
+  setSpeaking(text); log('coach', text);
+  const done = () => { if (id === sayId) setSpeaking(''); };
+  if (TEST) return sleep(30).then(done);
+  // the phone's own voice, with a length-based guard: speech engines sometimes never fire "end"
+  const viaPhone = () => new Promise(end => { const g = setTimeout(end, 1500 + text.length * 95); speakTts(text, () => { clearTimeout(g); end(); }); });
+  const p = KEY && actx ? ttsSay(text, gen).catch(e => { console.warn(e); return gen === playGen ? viaPhone() : null; }) : viaPhone();
+  return p.then(done);
 }
 function speakTts(text, end) {
   if (!arVoice || !('speechSynthesis' in window)) return;   // the caption and the guard carry it
@@ -394,11 +472,7 @@ function speakTts(text, end) {
 }
 // say(): queued after anything already being said. now: true cuts in (counting reps, countdowns).
 function say(text, {key, now:cut} = {}) {
-  if (cut) {
-    speakGen++; player.pause();
-    if ('speechSynthesis' in window) speechSynthesis.cancel();
-    speakChain = Promise.resolve();
-  }
+  if (cut) { speakGen++; stopVoice(); speakChain = Promise.resolve(); }
   const gen = speakGen;
   const p = speakChain.then(() => gen === speakGen ? sayNow(text, key) : null);
   speakChain = p.catch(() => {});
@@ -440,7 +514,7 @@ const INTENTS = {
 };
 function matchIntent(text, allowed) {
   const t = norm(text);
-  for (const name of allowed) for (const p of INTENTS[name]) {
+  for (const name of allowed || []) for (const p of INTENTS[name]) {
     if (p[0] === '=' ? t.includes(' ' + p.slice(1) + ' ') : t.includes(norm(p).trim())) return name;
   }
   return null;
@@ -492,8 +566,16 @@ function onHeard(text, final) {
   log('heard', text);
   if (waiting) { const w = waiting; waiting = null; w(text); return; }
   // nobody asked: an interruption during the workout
+  if (!S.on) return;
+  if (S.brain) {
+    if (S.phase === 'rest') { const it = matchIntent(text, ['yes', 'done', 'stop', 'skip']); S.pending = {intent:it ? 'endrest' : 'talk', text}; return; }
+    // a short command is handled at once; anything longer (a question, pain, a change of plan) goes to the coach
+    if (S.phase === 'work') { const long = text.trim().split(/\s+/).length > 4 || /يوجع|وجع|الم|دوخ|دايخ|اصاب/.test(norm(text)); S.pending = {intent:long ? 'talk' : matchIntent(text, ['stop', 'skip', 'wait', 'done']) || 'talk', text}; return; }
+    S.heardEarly = text;   // said while the coach was thinking: it is the next thing the coach answers
+    return;
+  }
   const it = matchIntent(text, ['stop', 'wait', 'skip', 'repeat', 'done']);
-  if (it && S.on) S.pending = {intent:it, text};
+  if (it) S.pending = {intent:it, text};
 }
 // the coach asks and waits for an answer; silence ends it with intent 'timeout'
 async function hear(allowed, ms) {
@@ -528,6 +610,18 @@ async function tick(ms) {
 }
 async function interrupt() {
   const p = S.pending; S.pending = null;
+  if (S.brain) {
+    if (p.intent === 'done') { S.saidDone = true; return; }
+    if (p.intent === 'wait') return rest(waitSecs(p.text), true);
+    if (p.intent === 'stop' || p.intent === 'skip') { const e = new Error('stopex'); e.said = p.text; throw e; }
+    if (p.intent === 'talk' || p.intent === 'endrest') {
+      const out = await think(`خلال تمرين ${S.ex?.name}${S.counted != null ? ` (عدّ ${S.counted} من ${S.target}، باقي ${S.target - S.counted})` : ''} المتدرب قال: "${p.text}".`);
+      await say(out.say || 'معك، كمّل على راحتك');
+      if (out.action === 'pause' || out.action === 'rest') return rest(Math.max(5, Math.min(120, +out.secs || 10)), true, true);
+      if (out.action === 'stop_exercise' || out.action === 'end') { const e = new Error('stopex'); e.said = p.text; throw e; }
+      return;
+    }
+  }
   if (p.intent === 'wait') return rest(waitSecs(p.text), true);
   if (p.intent === 'repeat') return say(S.ex ? S.ex.how : 'معك، كمّل', {key:S.ex ? 'how_' + S.ex.key : null});
   if (p.intent === 'skip') { await say('تمام، نروح للي بعده'); throw SKIP; }
@@ -540,20 +634,22 @@ async function interrupt() {
   }
 }
 // a rest: "بعطيك عشر ثواني", the last three counted out loud
-async function rest(secs, asked) {
+async function rest(secs, asked, quiet) {
   const before = S.phase; S.phase = 'rest';
   setScreen({sub:'استراحة', big:secs});
-  await say(asked ? `تمام، بعطيك ${secsText(secs)}` : `استراحة ${secsText(secs)}، خذ نفس وجهّز نفسك`);
+  if (!quiet) await say(asked ? `تمام، بعطيك ${secsText(secs)}` : `استراحة ${secsText(secs)}، خذ نفس وجهّز نفسك`);
   for (let left = secs; left > 0; left--) {
     check();
     setScreen({big:left});
     if (left === 3) say('ثلاثة', {now:true}); else if (left === 2) say('اثنين', {now:true}); else if (left === 1) say('واحد', {now:true});
     await sleep(1000 * SPEED);
+    if (S.brain && S.pending?.intent === 'talk' && before !== 'work') break;
     if (S.pending?.intent === 'wait') { S.pending = null; left += 10; say('أبشر، عشر ثواني زيادة'); }
     else if (S.pending?.intent === 'stop' || S.pending?.intent === 'skip') break;
+    else if (S.pending?.intent === 'endrest') { S.pending = null; break; }
   }
   S.phase = before; S.lastRepAt = nowMs();
-  if (asked) await say('يلا نكمل!');
+  if (asked && (!S.brain || before === 'work')) await say('يلا نكمل!');
 }
 function setScreen({name, big, sub} = {}) {
   if (name !== undefined) $('#exName').textContent = name;
@@ -646,12 +742,12 @@ async function timed(p) {
     left--;
     setScreen({big:left});
     watch(p);
-    if (left === Math.floor(p.secs / 2) && left > 10) say(`نص الوقت! ${pick(PUSH)}`);
+    if (left === Math.floor(p.secs / 2) && left > 10) { say('نص الوقت!'); say(pick(PUSH)); }
     else if (left === 10) say('عشر ثواني بس!', {key:'ten_left'});
     else if (left > 0 && left <= 3) say(num(left), {now:true});
   }
   beep();
-  await say(pick(PRAISE));
+  if (!S.brain) await say(pick(PRAISE));
 }
 // reps counted by the camera; the coach says each number as it is done
 async function repsCam(p) {
@@ -671,30 +767,31 @@ async function repsCam(p) {
         if (r.intent === 'skip' || r.intent === 'no') throw SKIP;
         if (r.intent === 'wait') await rest(10, true);
         stalls = 0; S.lastRepAt = nowMs();
-      } else if (cam.poseOk()) say(`يلا! باقي ${num(p.reps - S.counted)}`);
+      } else if (cam.poseOk() && S.counted < p.reps) say(pick(PUSH));
     }
   }
   beep();
-  await say(S.counted >= p.reps ? `${pick(PRAISE)} ${num(p.reps)} كاملة.` : pick(PRAISE));
+  if (!S.brain) await say(S.counted >= p.reps ? `${pick(PRAISE)} ${num(p.reps)} كاملة.` : pick(PRAISE));
 }
 function onRep() {   // a rep the camera counted
   if (S.phase !== 'work' || S.counted == null || S.counted >= S.target) return;
   S.counted++; S.lastRepAt = nowMs();
   setScreen({big:`${S.counted} / ${S.target}`});
   const left = S.target - S.counted;
-  say(left === 2 && S.target > 5 ? `${num(S.counted)}، باقي اثنين!` : num(S.counted), {now:true});
+  say(num(S.counted), {now:true}); if (left === 2 && S.target > 5) say('باقي اثنين!');
 }
 // no camera: the coach counts the tempo out loud, then asks
 async function repsVoice(p) {
   S.counted = null;
-  await say('عدّ معي.', {key:'count_with_me'});
+  if (!S.brain) await say('عدّ معي.');
   for (let n = 1; n <= p.reps; n++) {
     await tick(p.pace * 1000);
     if (S.saidDone) break;
     setScreen({big:`${n} / ${p.reps}`, sub:'عدّ مع المدرّب'});
-    say(n === p.reps - 2 && p.reps > 5 ? `${num(n)}، باقي اثنين!` : num(n), {now:true});
+    say(num(n), {now:true}); if (n === p.reps - 2 && p.reps > 5) say('باقي اثنين!');
   }
   await tick(900);
+  if (S.brain) return;
   await say('ها؟ سويتها؟', {key:'did_it'});
   const r = await hear(['done', 'yes', 'no', 'wait'], 6000);
   if (r.intent === 'no' || r.intent === 'wait') {
@@ -710,6 +807,192 @@ function watch(p) {
   if (!cam.seenRecently(5000)) { if (cool('lost')) { mark('lost'); say('وينك؟ ما أشوفك، ارجع قدام الكاميرا'); } return; }
   if (!cam.poseRecently(p.key === 'plank' ? 2500 : 6000)) { if (cool('pose')) { mark('pose'); say(EX[p.key].notInPose); } return; }
   if (cam.cue && cool('cue')) { mark('cue'); say(CUE[cam.cue]); }
+}
+
+/* ================= the brain: a real conversation =================
+   An LLM (OpenRouter) is the coach: it decides what to say and what happens next. The page runs what it
+   decides (an exercise, a rest, the camera) and tells it what happened, so nothing starts until the trainee
+   says so, and every answer is a reply to what was actually said. */
+const BRAIN_SYS = `أنت "كابتن فهد"، مدرب لياقة شخصي سعودي، تكلّم المتدرب بالصوت مباشرة كأنك واقف جنبه. تطبيق على الجوال ينفّذ قراراتك.
+الأسلوب: لهجة خليجية سعودية عفوية ودافية، جمل قصيرة (جملة أو جملتين، أقل من 25 كلمة). بدون إيموجي ولا رموز ولا قوائم. اكتب الأرقام بالحروف.
+القواعد:
+- أنت اللي تمشّي الجلسة، بس ما تبدأ أي تمرين أبدًا إلا إذا المتدرب قال بوضوح إنه جاهز (يلا، جاهز، ابدأ، تمام...) بعد ما شرحت له التمرين.
+- البداية: سلّم واسأله عن حاله وانتظر. بعدها قل له خطة اليوم باختصار واسأله: يفتح الكاميرا عشان تشوفه وتعدّ له، ولا بالصوت بس؟ وانتظر جوابه.
+- إذا وافق على الكاميرا: action=open_camera مع كلمة قصيرة مثل "أبشر"، والتطبيق يعطيه تعليمات مكان الجوال ويبلغك بالنتيجة.
+- قبل كل تمرين: show=مفتاح التمرين، قل اسمه والعدد وشرح الحركة بجملة، واسأل "جاهز؟"، action=listen.
+- لما يقول جاهز: action=start_exercise مع exercise و target (للعدّات) أو secs (للوقت)، وفي say قل شي قصير جدًا مثل "يلا بسم الله"، والتطبيق يعدّ تنازلي ويعدّ معه.
+- بعد حدث "خلص تمرين": امدحه بشي محدد (العدد أو الوقت)، واسأله كيف حاسّ أو إذا يبي يرتاح، وانتظر رده. ما تنتقل للي بعده إلا بعد رده.
+- إذا طلب راحة: action=rest مع secs اللي طلبها (بين 5 و 120، الافتراضي 20). إذا تعبان خفّف العدد.
+- إذا سكت (حدث سكوت): نبّهه بلطف بسؤال قصير.
+- امشِ على خطة اليوم بالترتيب، وتقدر تغيّر العدد أو تتخطى تمرين إذا طلب.
+- إذا سأل سؤال عن الحركة أو الأكل أو أي شي، جاوب باختصار وارجع للتمرين.
+- إذا خلصت الخطة أو طلب ينهي: action=end مع ختام قصير ودافي.
+- أثناء التمرين تجيك رسالة تبدأ بـ "خلال تمرين": لازم ترد بجملة قصيرة في say (لا تتركها فاضية)، و action واحد من: resume (يكمّل)، pause مع secs (راحة قصيرة وبعدها يكمّل)، stop_exercise (يوقف التمرين). إذا سأل كم باقي قل له العدد.
+- السلامة أولًا: إذا ذكر ألم أو وجع أو دوخة أو ضيق نفس، وقّف التمرين (stop_exercise) وقل له يرتاح، وبعدها اسأله عن حاله وخفّف أو غيّر التمرين.
+التمارين المتاحة (exercise): jacks جامبنغ جاك (بالوقت)، pushup ضغط، squat سكوات، situp بطن (بالعدّات)، plank بلانك (بالوقت).
+ردك JSON فقط بدون أي شي ثاني:
+{"say":"...","action":"listen|open_camera|close_camera|start_exercise|rest|end|resume|pause|stop_exercise","exercise":"...","target":0,"secs":0,"show":"..."}`;
+async function think(event) {
+  const st = (S.plan || PLAN).map(p => `${p.name} ${amount(p)}${S.doneKeys?.has(p.key) ? ' (خلص)' : ''}`).join('، ');
+  const state = `[الحالة] خطة اليوم: ${st}. الكاميرا: ${S.cam ? (S.camSees ? 'مفتوحة وتشوفه' : 'مفتوحة بس ما تشوفه') : 'مقفلة'}. مدة الجلسة: ${rnd((nowMs() - S.t0) / 60000)} دقيقة.`;
+  S.hist.push({role:'user', content:state + '\n' + event});
+  if (S.hist.length > 30) S.hist.splice(0, S.hist.length - 30);
+  document.body.classList.add('thinking');
+  log('event', event);
+  let out = null;
+  try {
+    for (let attempt = 0; attempt < 2 && !out; attempt++) {
+      try {
+        const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 15000);
+        const r = await fetch(OR_URL, {method:'POST', signal:ctl.signal, headers:{Authorization:'Bearer ' + KEY, 'Content-Type':'application/json', 'X-Title':'Formah coach'},
+          body:JSON.stringify({model:BRAIN, max_tokens:300, temperature:.7, response_format:{type:'json_object'},
+            messages:[{role:'system', content:BRAIN_SYS}, ...S.hist]})});
+        clearTimeout(to);
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error?.message || 'brain ' + r.status);
+        const txt = j.choices?.[0]?.message?.content || '';
+        const m = txt.match(/\{[\s\S]*\}/);
+        out = m ? JSON.parse(m[0]) : {say:txt.trim(), action:'listen'};
+        S.cost += j.usage?.cost || 0;
+      } catch (e) { console.warn(e); log('error', 'brain: ' + e.message); if (attempt === 0) await sleep(600); }
+    }
+  } finally { document.body.classList.remove('thinking'); }
+  check();
+  if (!out) out = {say:'النت ثقيل شوي، عيد لي اللي قلته؟', action:'listen'};
+  if (!EX[out.exercise]) delete out.exercise;
+  if (!EX[out.show]) delete out.show;
+  S.hist.push({role:'assistant', content:JSON.stringify(out)});
+  log('brain', JSON.stringify(out));
+  return out;
+}
+// wait for the trainee to talk; silence is an event the coach answers too
+async function listenTurn() {
+  if (S.heardEarly) { const t = S.heardEarly; S.heardEarly = null; S.silent = 0; return `المتدرب قال: "${t}"`; }
+  setScreen({sub:micDenied ? '' : 'أسمعك…'});
+  const r = await hear(null, S.silent >= 2 ? 120000 : 14000);
+  setScreen({sub:''});
+  if (r.intent === 'timeout') { S.silent++; return micDenied ? 'حدث: المايك مو شغال، ما تقدر تسمعه. افترض إنه جاهز وكمّل.' : 'حدث: سكوت، المتدرب ما تكلم من شوي.'; }
+  S.silent = 0;
+  return `المتدرب قال: "${r.text}"`;
+}
+async function brainSession() {
+  Object.assign(S, {results:[], hist:[], doneKeys:new Set(), silent:0, cost:0, t0:nowMs(), plan:PLAN.map(p => ({...p}))});
+  setScreen({name:'كابتن فهد', big:'', sub:''}); setDots(-1); showFig(null);
+  prefetchVoice([...NUM.slice(1, 16), 'ثلاثة، اثنين، واحد، يلا!', 'باقي اثنين!', 'نص الوقت!', 'عشر ثواني بس!', ...PUSH, 'يلا نكمل!',
+    'وينك؟ ما أشوفك، ارجع قدام الكاميرا', ...Object.values(CUE), ...Object.values(EX).map(e => e.notInPose)]);
+  let ev = 'حدث: بدأت الجلسة الحين. سلّم واسأله عن حاله.';
+  for (;;) {
+    const out = await think(ev);
+    if (out.show) showFig(out.show);
+    if (out.say) await say(out.say);
+    check();
+    if (out.action === 'end') return;
+    if (out.action === 'open_camera') { ev = await camEvent(); continue; }
+    if (out.action === 'close_camera') { stopMedia(); ev = 'حدث: سكّرنا الكاميرا، نكمل بالصوت.'; continue; }
+    if (out.action === 'rest') { await rest(Math.max(5, Math.min(120, +out.secs || 20)), false, true); ev = 'حدث: خلصت الراحة.'; continue; }
+    if (out.action === 'start_exercise' && out.exercise) { ev = await runExercise(out); continue; }
+    ev = await listenTurn();
+  }
+}
+async function camEvent() {
+  await setupCam();
+  return S.cam ? (S.camSees ? 'حدث: الكاميرا اشتغلت وتشوف المتدرب، والعدّ بيكون بالكاميرا.' : 'حدث: الكاميرا اشتغلت بس ما تشوفه زين، العدّ بيكون بالصوت.')
+    : 'حدث: الكاميرا ما اشتغلت، نكمل بالصوت.';
+}
+async function runExercise(out) {
+  const base = PLAN.find(p => p.key === out.exercise);
+  const p = {...base, ...(base.kind === 'time' ? {secs:Math.max(10, Math.min(180, +out.secs || base.secs))} : {reps:Math.max(1, Math.min(50, +out.target || base.reps))})};
+  S.ex = p; useEx(p.key); showFig(p.key);
+  setDots(PLAN.findIndex(x => x.key === p.key));
+  setScreen({name:p.name, big:'', sub:amount(p)});
+  if (S.cam) await waitInPose(p);
+  await say('ثلاثة، اثنين، واحد، يلا!');
+  S.phase = 'work'; S.saidDone = false; S.counted = null;
+  const t0 = nowMs();
+  let stopped = null;
+  try {
+    if (p.kind === 'time') await timed(p);
+    else if (S.cam && S.camSees) await repsCam(p);
+    else await repsVoice(p);
+  } catch (e) {
+    if (e === ABORT) throw e;
+    stopped = e.said || 'ما يقدر يكمل';
+  } finally { S.phase = null; }
+  const secs = rnd((nowMs() - t0) / 1000 / SPEED);
+  const byCam = p.kind === 'reps' && S.cam && S.counted != null;
+  S.doneKeys.add(p.key);
+  S.results = S.results.filter(r => r.key !== p.key);
+  if (stopped) {
+    S.results.push({key:p.key, name:p.name, text:byCam ? `${S.counted} من ${p.reps} (وقّف)` : 'وقّف بنصه'});
+    return `حدث: المتدرب وقّف تمرين ${p.name}${byCam ? ` عند ${S.counted} من ${p.reps}` : ''} بعد ${secs} ثانية، وقال: "${stopped}".`;
+  }
+  const res = p.kind === 'time' ? `${p.secs} ثانية` : byCam ? `${S.counted} من ${p.reps}` : `${p.reps} مع المدرّب`;
+  S.results.push({key:p.key, name:p.name, text:res});
+  return p.kind === 'time' ? `حدث: خلص تمرين ${p.name} ${p.secs} ثانية كاملة.`
+    : byCam ? `حدث: خلص تمرين ${p.name}، الكاميرا عدّت ${S.counted} من ${p.reps} في ${secs} ثانية.`
+    : `حدث: خلص تمرين ${p.name}، عدّيت معه ${p.reps} بالصوت${S.saidDone ? ' وقال إنه خلص' : ''} (ما تعرف إذا سواها كلها، اسأله).`;
+}
+
+/* ================= the moving figure: each exercise shown by a gold mannequin ================= */
+const figCv = document.createElement('canvas'); figCv.id = 'fig'; figCv.setAttribute('aria-hidden', 'true');
+let figKey = null, figBox = null;
+const PERIOD = {jacks:1.1, pushup:2.4, squat:2.6, situp:2.6, plank:3};
+function repCurve(ph) {
+  const e = t => t < .5 ? 2*t*t : 1 - (-2*t + 2) ** 2 / 2;
+  if (ph < .08) return 0; if (ph < .5) return e((ph - .08) / .42); if (ph < .58) return 1; if (ph < .95) return 1 - e((ph - .58) / .37); return 0;
+}
+// joints for the drawing: side view from the same poses the camera checks; jumping jacks from the front
+function figJoints(key, k) {
+  if (key === 'jacks') {
+    const lift = .07 * Math.sin(Math.PI * k), a = (12 + 160 * k) * Math.PI / 180, spread = .1 + .22 * k;
+    const limbs = [];
+    for (const d of [-1, 1]) {
+      const S = {x:.19 * d, y:1.42 + lift}, W = {x:S.x + d * .56 * Math.sin(a), y:S.y - .56 * Math.cos(a)};
+      const H = {x:.11 * d, y:.95 + lift}, A = {x:spread * d, y:.03 + lift * .3}, K = lerp(H, A, .5);
+      limbs.push([S, lerp(S, W, .5), W], [H, K, A]);
+    }
+    return {limbs, far:[], torso:[{x:0, y:1.44 + lift}, {x:0, y:.95 + lift}], head:{x:0, y:1.66 + lift}, shoulders:[{x:-.19, y:1.42 + lift}, {x:.19, y:1.42 + lift}]};
+  }
+  const j = EX[key].pose(key === 'plank' ? 0 : k), off = {x:.05, y:.025};
+  if (key === 'plank') { const b = .012 * Math.sin(k * Math.PI * 2); j.sh = {x:j.sh.x, y:j.sh.y + b}; j.hip = {x:j.hip.x, y:j.hip.y + b * .6}; }
+  const up = {x:j.sh.x - j.hip.x, y:j.sh.y - j.hip.y}, n = Math.hypot(up.x, up.y) || 1;
+  const head = {x:j.sh.x + up.x / n * .22, y:j.sh.y + up.y / n * .22};
+  const o = p => ({x:p.x + off.x, y:p.y + off.y});
+  return {limbs:[[j.hip, j.kn, j.an], [j.sh, j.el, j.wr]], far:[[o(j.hip), o(j.kn), o(j.an)], [o(j.sh), o(j.el), o(j.wr)]], torso:[j.sh, j.hip], head};
+}
+function figBounds(key) {
+  let x0 = 1e9, x1 = -1e9, y0 = 0, y1 = -1e9;
+  for (let k = 0; k <= 1; k += .125) {
+    const f = figJoints(key, k), pts = [...f.limbs.flat(), ...f.far.flat(), ...f.torso, f.head];
+    for (const p of pts) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); y0 = Math.min(y0, p.y); }
+  }
+  return {x0:x0 - .2, x1:x1 + .2, y0:y0 - .05, y1:y1 + .2};
+}
+function showFig(key) {
+  figKey = key; figBox = key ? figBounds(key) : null;
+  document.body.classList.toggle('showfig', !!key);
+}
+function drawFig(now) {
+  if (!figKey || !figCv.isConnected) return;
+  const W = figCv.clientWidth, H = figCv.clientHeight, dpr = Math.min(2, devicePixelRatio || 1);
+  if (!W || !H) return;
+  if (figCv.width !== rnd(W * dpr)) { figCv.width = rnd(W * dpr); figCv.height = rnd(H * dpr); }
+  const c = figCv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+  const b = figBox, sc = Math.min(W / (b.x1 - b.x0), H / (b.y1 - b.y0)), ox = (W - (b.x1 - b.x0) * sc) / 2, oy = (H - (b.y1 - b.y0) * sc) / 2;
+  // mirrored, so the figure faces into the page in Arabic (right to left)
+  const P = p => [W - (ox + (p.x - b.x0) * sc), oy + (b.y1 - p.y) * sc];
+  const ph = (now / 1000 / PERIOD[figKey]) % 1, k = figKey === 'plank' ? ph : repCurve(ph), f = figJoints(figKey, k);
+  c.strokeStyle = 'rgba(214,165,49,.28)'; c.lineWidth = 2; c.beginPath();
+  const [fx0, fy] = P({x:b.x0 + .05, y:0}), [fx1] = P({x:b.x1 - .05, y:0}); c.moveTo(fx0, fy); c.lineTo(fx1, fy); c.stroke();
+  const limb = (pts, w, col) => { c.strokeStyle = col; c.lineWidth = w; c.lineCap = 'round'; c.lineJoin = 'round'; c.beginPath(); pts.forEach((p, i) => { const [x, y] = P(p); i ? c.lineTo(x, y) : c.moveTo(x, y); }); c.stroke(); };
+  const w = .085 * sc;
+  for (const l of f.far) limb(l, w * .9, '#6b4f12');
+  c.shadowColor = 'rgba(242,210,124,.55)'; c.shadowBlur = 16;
+  limb(f.torso, w * 1.6, '#e4b54a');
+  if (f.shoulders) limb(f.shoulders, w * 1.2, '#e4b54a');
+  for (const l of f.limbs) limb(l, w, '#f2d27c');
+  const [hx, hy] = P(f.head); c.fillStyle = '#f2d27c'; c.beginPath(); c.arc(hx, hy, .11 * sc, 0, Math.PI * 2); c.fill();
+  c.shadowBlur = 0;
 }
 
 /* ================= camera ================= */
@@ -907,6 +1190,8 @@ function loop() {
   detect(nowMs() / 1000);
 }
 loop();
+$('#figwrap').append(figCv);
+(function figLoop(now) { requestAnimationFrame(figLoop); if (document.body.dataset.view === 'session') drawFig(now); })(0);
 
 /* ================= start, end, screens ================= */
 let wakeLock = null;
@@ -919,10 +1204,10 @@ async function start() {
   // everything that needs the tap happens here, before the first await: sound, mic, full screen, screen awake
   unlockAudio(); goFull(); wake();
   if (!TEST) startEars();
-  Object.assign(S, {on:true, pending:null, cam:false, camSees:false, said:{}, ex:null, phase:null, counted:null});
+  Object.assign(S, {on:true, pending:null, cam:false, camSees:false, said:{}, ex:null, phase:null, counted:null, heardEarly:null, brain:!!KEY && !Q.has('script')});
   document.body.dataset.view = 'session';
   history.pushState({v:'session'}, '');
-  try { await session(); finishSession(true); }
+  try { await (S.brain ? brainSession() : session()); finishSession(true); }
   catch (e) { if (e !== ABORT) { console.error(e); } finishSession(e !== ABORT); }
 }
 function stopMedia() {
@@ -930,7 +1215,8 @@ function stopMedia() {
   video.srcObject = null; document.body.classList.remove('cam'); S.cam = false;
 }
 function finishSession(showSum) {
-  const was = S.on; S.on = false;
+  const was = S.on; S.on = false; showFig(null);
+  if (S.brain) log('cost', '$' + (S.cost || 0).toFixed(4));
   stopEars(); stopMedia();
   if (waiting) { const w = waiting; waiting = null; w(''); }
   try { screen.orientation?.unlock?.(); } catch (e) {}
@@ -944,7 +1230,7 @@ function finishSession(showSum) {
 }
 $('#go').onclick = () => start();
 $('#again').onclick = () => { document.body.dataset.view = 'home'; };
-function hush() { speakGen++; sayId++; setSpeaking(''); player.pause(); if ('speechSynthesis' in window) speechSynthesis.cancel(); }
+function hush() { speakGen++; sayId++; setSpeaking(''); stopVoice(); }
 $('#btnEnd').onclick = () => { hush(); finishSession(true); };
 addEventListener('popstate', () => { if (S.on) { hush(); finishSession(true); } });
 // back from another app or a locked screen: wake the screen and the ears again
@@ -970,6 +1256,8 @@ $('#planList').innerHTML = PLAN.map(p => `<li>${p.name} <span>${amount(p)}</span
 window.coach = {
   S, LOG, EX, toLm, onFrame, useEx, matchIntent, waitSecs, start,
   hear(text) { onHeard(text, true); },
+  showFig, setScreen,
+  async voiceTest(text) { unlockAudio(); const t = nowMs(); await ttsSay(text, playGen); return {ms:rnd(nowMs() - t), samples:pcmCache.get(text)?.length, ctx:actx?.state}; },
   get waiting() { return !!waiting; }
 };
 addEventListener('error', e => log('error', e.message));
