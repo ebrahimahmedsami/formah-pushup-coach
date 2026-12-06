@@ -124,7 +124,7 @@ details ul{padding-inline-start:18px;margin:8px 0 0}
         <label class="filebtn">صوّر أو ارفع فيديو
           <input type="file" id="file" accept="video/*">
         </label>
-        <button id="btnFlip" disabled>قلب الكاميرا</button>
+        <button id="btnFlip" disabled>حوّل للكاميرا الأمامية</button>
         <button id="btnVoice" aria-pressed="true">الصوت شغّال</button>
         <button id="btnStop" disabled>رجوع للأفاتار</button>
         <button id="btnReset">صفّر العدّاد</button>
@@ -161,6 +161,8 @@ const $ = s => document.querySelector(s);
 const video = $('#vid'), cv = $('#cv'), ctx = cv.getContext('2d'), stage = $('#stage');
 const L = {sh:11, el:13, wr:15, hip:23, kn:25, an:27}, R = {sh:12, el:14, wr:16, hip:24, kn:26, an:28};
 const clamp01 = v => Math.max(0, Math.min(1, v));
+const PART = {sh:'كتفك', el:'كوعك', wr:'إيدك', hip:'وسطك', kn:'ركبتك', an:'رجلك'};
+const missing = o => Object.entries(o).filter(([, p]) => !seen(p)).map(([k]) => PART[k]);
 const median = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), h = s.length >> 1; return s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2; };
 const rnd = Math.round;
 const pc = v => `⁦${v}%⁩`;   // isolate "93%" so Arabic text around it does not flip it to "%93"
@@ -202,7 +204,7 @@ const EX = {
     measure(lm) {
       const S = sideOf(lm, ['sh','el','wr','hip','kn']), P = k => lm[S[k]];
       const sh = P('sh'), el = P('el'), wr = P('wr'), hip = P('hip');
-      if (![sh, el, wr, hip].every(seen)) return {err:'noBody'};
+      if (![sh, el, wr, hip].every(seen)) return {err:'noBody', miss:missing({sh, el, wr, hip})};
       // a floor camera often cuts the legs: ankle, else knee, else judge the reps without the body line
       const foot = seen(P('an')) ? P('an') : seen(P('kn')) ? P('kn') : null;
       const end = foot || hip, dx = end.x - sh.x, dy = end.y - sh.y;
@@ -267,7 +269,7 @@ const EX = {
     measure(lm) {
       const S = sideOf(lm, ['sh','hip','kn','an']), P = k => lm[S[k]];
       const sh = P('sh'), hip = P('hip'), kn = P('kn'), an = seen(P('an')) ? P('an') : null;
-      if (![sh, hip, kn].every(seen)) return {err:'noBody'};
+      if (![sh, hip, kn].every(seen)) return {err:'noBody', miss:missing({sh, hip, kn})};
       const sign = hip.x >= kn.x ? 1 : -1;          // the head is on the side away from the knees
       const lift = Math.atan2(hip.y - sh.y, (sh.x - hip.x) * sign) * 180 / Math.PI;
       const thigh = Math.hypot(hip.x - kn.x, hip.y - kn.y);
@@ -377,7 +379,12 @@ function analyze(lm, t) {
   // A rep survives a short glitch (blur, a misplaced hip): only ~0.8s without a usable body ends it.
   if (m.err === 'noBody') {
     c.lostSince ??= t;
-    if (t - c.lostSince > .8) { c.sm = {}; c.win = {}; c.live = null; c.m = null; abort(); setMsg('خلي جسمك كله يبان في الكادر', ''); }
+    // before a rep, say at once what is missing; mid-rep, wait out a short glitch first
+    if (c.state === 'wait' || t - c.lostSince > .8) {
+      if (c.state !== 'wait') { c.sm = {}; c.win = {}; c.live = null; c.m = null; abort(); }
+      setMsg(!lm.length ? 'مش شايف حد في الكادر. ابعد الموبايل شوية وخلي الجسم كله يبان'
+        : m.miss?.length ? `مش شايف ${m.miss.join(' و')} كويس. ظبّط الكاميرا عشان يبان` : 'خلي جسمك كله يبان في الكادر', 'bad');
+    }
     return null;
   }
   c.lostSince = null;
@@ -670,13 +677,17 @@ function startDemo() { av.playing = true; av.t0 = performance.now(); $('#btnDemo
 function stopDemo() { av.playing = false; $('#btnDemo').setAttribute('aria-pressed', 'false'); $('#btnDemo').textContent = 'اتفرج على الحركة'; }
 
 /* ================= media + main loop ================= */
-let mode = 'avatar', landmarker = null, loading = null, stream = null, facing = 'user', mirror = false;
+let mode = 'avatar', landmarker = null, loading = null, stream = null, facing = 'environment', mirror = false;   // the back camera: usually someone else films, or the phone stands on the floor
 let lastVT = -1, ts = 0, objUrl = null;
 
-function ensureModel() {
+// The page starts loading the model quietly on open, so the camera is ready on the first tap.
+// Once someone is waiting for it (a tap), its progress and errors show.
+let modelWanted = false;
+function ensureModel(quiet) {
   if (landmarker) return Promise.resolve(landmarker);
+  if (!quiet) { modelWanted = true; setStatus('بنحمّل موديل تتبع الجسم (حوالي ٩ ميجا، أول مرة بس)…'); }
   if (loading) return loading;
-  setStatus('بنحمّل موديل تتبع الجسم (حوالي ٩ ميجا، أول مرة بس)…');
+  const say = (text, bad) => { if (modelWanted) setStatus(text, bad); };
   const fromCdn = async base => {
     const {PoseLandmarker, FilesetResolver} = await import(base + '/vision_bundle.mjs');
     const fs = await FilesetResolver.forVisionTasks(base + '/wasm');
@@ -693,12 +704,12 @@ function ensureModel() {
   loading = (async () => {
     let lastErr;
     for (const base of [...VISION, VISION[0]]) {   // each CDN, then the first one once more
-      try { landmarker = await fromCdn(base); setStatus(''); return landmarker; }
-      catch (e) { lastErr = e; console.warn('pose model failed from', base, e); setStatus('بنحاول نحمّل الموديل من مصدر تاني…'); }
+      try { landmarker = await fromCdn(base); say(''); return landmarker; }
+      catch (e) { lastErr = e; console.warn('pose model failed from', base, e); say('بنحاول نحمّل الموديل من مصدر تاني…'); }
     }
     throw lastErr;
   })();
-  loading.catch(e => { loading = null; setStatus('الموديل ما اتحمّلش. اتأكد من النت وجرّب تاني.', true); console.error(e); });
+  loading.catch(e => { loading = null; say('الموديل ما اتحمّلش. اتأكد من النت وجرّب تاني.', true); console.error(e); });
   return loading;
 }
 function stopMedia() {
@@ -739,7 +750,8 @@ async function startCam() {
     stream = s; video.srcObject = s;
     await video.play();
     if (my !== startToken) return;
-    mirror = facing === 'user';
+    mirror = facing === 'user'; camEmptySince = lastCamT = null; camFps = 0;
+    $('#btnFlip').textContent = facing === 'user' ? 'حوّل للكاميرا الخلفية' : 'حوّل للكاميرا الأمامية';
     setMode('cam'); wake(); setStatus('');
   } catch (e) {
     if (my !== startToken) return;
@@ -854,21 +866,19 @@ function detectAndDraw(t, fromFile) {
       if (!lmk || ex.measure(lmk).err) { const l2 = toLmk(tr); if (l2 && !ex.measure(l2).err) res = tr; }
     } else {
       res = landmarker.video.detectForVideo(snap, ts);
-      // mid-rep, if tracking lost the pose (it can latch onto a wrong one after a fast move), detect this frame fresh
       lmk = toLmk(res);
-      if ((coach.state === 'move' || coach.state === 'fin') && (!lmk || ex.measure(lmk).err)) res = landmarker.image.detect(snap);
+      // tracking lost the pose (it can latch onto a wrong one after a fast move): detect this frame fresh,
+      // every frame mid-rep, every third frame while nobody is found
+      const midRep = coach.state === 'move' || coach.state === 'fin';
+      if ((midRep && (!lmk || ex.measure(lmk).err)) || (!lmk && ++camMiss % 3 === 0)) res = landmarker.image.detect(snap);
+      // some phone GPUs return no body at all, without an error: if it never found anyone, after 5s of a lit picture use the CPU
+      if (toLmk(res)) { camEmptySince = null; everSeen = true; }
+      else if (!everSeen && (camEmptySince ??= t) && t - camEmptySince > 5 && !snapIsBlank()) { camEmptySince = null; if (toCpu()) return 'retry'; }
     }
   }
   catch (e) {
     console.error(e);
-    if (!triedCpu && makeCpu) {   // the GPU build loaded but fails per frame: rebuild on the CPU once
-      triedCpu = true; setStatus('بنحوّل تتبع الجسم للمعالج…');
-      const old = landmarker;
-      cpuRebuild = makeCpu().then(l => { landmarker = l; try { old.video.close(); old.image.close(); } catch (x) {} setStatus(''); })
-        .catch(err => { console.error(err); setStatus('تتبع الجسم وقف على الجهاز ده.', true); })
-        .finally(() => { cpuRebuild = null; });
-      return 'retry';
-    }
+    if (toCpu()) return 'retry';   // the GPU build loaded but fails per frame
     setStatus('تتبع الجسم وقف على الجهاز ده: ' + e.message, true); video.pause(); return false;
   }
   ctx.clearRect(0, 0, cv.width, cv.height);
@@ -876,9 +886,31 @@ function detectAndDraw(t, fromFile) {
   const lm = raw ? raw.map(p => ({x:p.x * w, y:p.y * h, visibility:p.visibility})) : [];
   const m = analyze(lm, t);
   if (fromFile && fileStats) { fileStats.frames++; if (m) fileStats.body++; if (m && !m.err) fileStats.pose++; }
+  if (raw) drawBones(lm);   // whatever the model sees, even a half body: the screen never looks dead
   if (raw && m) drawOverlay(m);
-  $('#live').textContent = coach.live || '--';
+  if (!fromFile) { const dt = t - (lastCamT ?? t); lastCamT = t; if (dt > 0) camFps += (1 / dt - camFps) * .1; }
+  $('#live').textContent = (coach.live || (raw ? 'شايف جسم' : 'مش شايف حد')) + (fromFile ? '' : `  ·  ${rnd(camFps)} fps`);
   return true;
+}
+let everSeen = false, camMiss = 0, camEmptySince = null, lastCamT = null, camFps = 0;
+function toCpu() {   // rebuild the model on the CPU, once
+  if (triedCpu || !makeCpu) return false;
+  triedCpu = true; setStatus('بنحوّل تتبع الجسم للمعالج…');
+  const old = landmarker;
+  cpuRebuild = makeCpu().then(l => { landmarker = l; try { old.video.close(); old.image.close(); } catch (x) {} setStatus(''); })
+    .catch(err => { console.error(err); setStatus('تتبع الجسم وقف على الجهاز ده.', true); })
+    .finally(() => { cpuRebuild = null; });
+  return true;
+}
+const BONES = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28],[27,31],[28,32]];
+function drawBones(lm) {   // the plain skeleton, faint, under the exercise overlay
+  const W = cv.width, lw = Math.max(2, W / 400), at = p => [mirror ? W - p.x : p.x, p.y];
+  ctx.strokeStyle = 'rgba(255,255,255,.45)'; ctx.lineWidth = lw; ctx.lineCap = 'round';
+  for (const [a, b] of BONES) {
+    if (!seen(lm[a]) || !seen(lm[b])) continue;
+    const [x1, y1] = at(lm[a]), [x2, y2] = at(lm[b]);
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  }
 }
 
 function loop() {
@@ -932,7 +964,8 @@ $('#btnCopy').onclick = async e => {
 };
 
 window.formah = {ensureModel, get coach() { return coach; }, analyze, resetCoach, setEx, EX, toLm, repCurve, av};   // for debugging
-resetCoach(); setEx('pushup'); setMode('avatar'); initAvatar(); loop();
+resetCoach(); setEx('pushup'); setMode('avatar'); loop();
+initAvatar().finally(() => ensureModel(true).catch(() => {}));   // the avatar first, then the model in the background
 }
 </script>
 </body>
